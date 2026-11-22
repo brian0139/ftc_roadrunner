@@ -38,9 +38,9 @@ public class TurretSubsystem {
     private static final double DEADBAND_DEG = 0.5;
     private static final double MAX_RATE_DPS = 90;     // cap on tracking speed (turret deg/sec)
 
-    private double kP = 6.0;    // turret deg/sec per degree of error
+    private double kP = 24;    // turret deg/sec per degree of error
     private double kI = 0.0;
-    private double kD = 0.1;
+    private double kD = 2;
 
     // ---- State ----
     private double target = START_POS;

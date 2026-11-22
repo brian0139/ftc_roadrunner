@@ -13,14 +13,17 @@ public class FlowerIntakeSubsystem {
     // ---- Tunables ----
     private static final double BOTTOM_POS = 0.040;       // flower fully down
     private static final double DEFAULT_TOP_POS = 0.46;   // flower fully up at every init (calibrate)
+    private static final double HALF_FRACTION = 0.28;     // halfway position = this fraction of the way from bottom to top
     private static final double TOP_STEP = 0.01;          // change per stick-click press
-    private static final double SPEED = 0.8;              // position units/sec when moving between up and down
+    private static final double SPEED = 0.8;              // position units/sec when moving between positions
     private static final Servo.Direction DIR = Servo.Direction.REVERSE;
 
+    private static final int DOWN = 0, HALF = 1, UP = 2;
+
     private double target = BOTTOM_POS;   // where the servo is being commanded now
-    private boolean goingUp = false;
+    private int mode = DOWN;
     private double topPos;
-    private boolean lastY = false, lastA = false;
+    private boolean lastY = false, lastA = false, lastB = false;
     private boolean lastPlus = false, lastMinus = false;
 
     public void init(HardwareMap hw) {
@@ -30,7 +33,7 @@ public class FlowerIntakeSubsystem {
         // Resets every init: flower starts at the bottom, top limit back to the default
         topPos = DEFAULT_TOP_POS;
         target = BOTTOM_POS;
-        goingUp = false;
+        mode = DOWN;
         flower.setPosition(target);
         timer.reset();
     }
@@ -46,13 +49,16 @@ public class FlowerIntakeSubsystem {
         lastMinus = gamepad.left_stick_button;
         topPos = Math.max(BOTTOM_POS + 0.02, Math.min(1.0, topPos));
 
-        // Triangle (Y) = raise to the top, X / cross (A) = lower to the bottom
-        if (gamepad.y && !lastY) goingUp = true;
-        if (gamepad.a && !lastA) goingUp = false;
+        // Triangle (Y) = up, cross (A) = down, circle (B) = toggle halfway / down
+        if (gamepad.y && !lastY) mode = UP;
+        if (gamepad.a && !lastA) mode = DOWN;
+        if (gamepad.b && !lastB) mode = (mode == HALF) ? DOWN : HALF;
         lastY = gamepad.y;
         lastA = gamepad.a;
+        lastB = gamepad.b;
 
-        double goal = goingUp ? topPos : BOTTOM_POS;
+        double halfPos = BOTTOM_POS + HALF_FRACTION * (topPos - BOTTOM_POS);
+        double goal = (mode == UP) ? topPos : (mode == HALF ? halfPos : BOTTOM_POS);
 
         // Glide toward the goal at SPEED
         double step = SPEED * dt;
@@ -60,7 +66,7 @@ public class FlowerIntakeSubsystem {
         else if (target > goal) target = Math.max(goal, target - step);
         flower.setPosition(target);
 
-        telemetry.addData("Flower", goingUp ? "UP" : "DOWN");
+        telemetry.addData("Flower", mode == UP ? "UP" : (mode == HALF ? "HALF" : "DOWN"));
         telemetry.addData("Flower target", "%.3f", target);
         telemetry.addData("Flower top limit", "%.3f", topPos);
     }
