@@ -33,13 +33,14 @@ public class RobotTeleOp extends LinearOpMode {
         turret.setAlliance(blue);
 
         while (opModeIsActive()) {
-            drive.update(gamepad1, telemetry);              // gamepad1: driving
-            stopper.update(gamepad2, telemetry);            // gamepad2: stopper
+            shooter.addStatus(telemetry);                   // flywheel status at the very top
+            drive.update(gamepad1, telemetry);
+            stopper.update(gamepad2, telemetry);
             shooter.setFeeding(stopper.isOpen());
-            shooter.update(gamepad1, gamepad2, telemetry);  // intake: both, shooter: gamepad2
-            turret.update(gamepad2, telemetry);             // gamepad2: turret
-            hood.update(gamepad2, telemetry);               // gamepad2: hood
-            flower.update(gamepad1, telemetry);             // gamepad1: flower
+            shooter.update(gamepad1, gamepad2, telemetry);
+            turret.update(gamepad2, telemetry);
+            hood.update(gamepad2, telemetry);
+            flower.update(gamepad1, telemetry);
             telemetry.update();
         }
 

@@ -20,9 +20,12 @@ public class ShooterSubsystem {
 
     private double shooterPower = 0.8;
     private double intakePower = 0.75;
+    private double shooterCmd = 0;      // last power sent to the flywheel
     private static final double STEP = 0.05;
     private static final double REF_VOLTAGE = 12.5;  // battery reading when full
     private static final double IDLE_SCALE = 0.9;    // flywheel runs at 90% until a ball is feeding
+    private static final double IDLE_POWER = 0.0;   // flywheel idle speed (20% to 40% works)
+    private static final double OUTTAKE_POWER = 0.25; // slow reverse for the outtake
 
     public void init(HardwareMap hw) {
         intake = hw.get(DcMotor.class, "intake");
@@ -33,6 +36,11 @@ public class ShooterSubsystem {
 
     public void setFeeding(boolean feeding) {
         this.feeding = feeding;
+    }
+
+    // Call this first in the loop so the flywheel status is the top telemetry line
+    public void addStatus(Telemetry telemetry) {
+        telemetry.addData("FLYWHEEL", (shooterOn ? "SHOOTING " : "IDLE ") + String.format("%.0f%%", shooterCmd * 100));
     }
 
     // driver = gamepad1 (intake only), operator = gamepad2 (shooter + intake)
@@ -51,7 +59,7 @@ public class ShooterSubsystem {
         if (rb && !lastRB) intakeOn = !intakeOn;
         lastRB = rb;
 
-        boolean outtake = driver.x || operator.x;   // held = reverse
+        boolean outtake = driver.x || operator.x;   // held = slow reverse
 
         boolean right = driver.dpad_right || operator.dpad_right;
         boolean left = driver.dpad_left || operator.dpad_left;
@@ -63,13 +71,14 @@ public class ShooterSubsystem {
         shooterPower = Math.max(0, Math.min(1, shooterPower));
         intakePower = Math.max(0, Math.min(1, intakePower));
 
-        intake.setPower(outtake ? -intakePower : (intakeOn ? intakePower : 0.0));
+        intake.setPower(outtake ? -OUTTAKE_POWER : (intakeOn ? intakePower : 0.0));
 
+        // Flywheel: shooting power when on, idle power when off (never fully stops)
         double scale = feeding ? 1.0 : IDLE_SCALE;
-        double compensated = shooterPower * scale * REF_VOLTAGE / battery.getVoltage();
-        shooter.setPower(shooterOn ? Math.min(1.0, compensated) : 0.0);
+        double target = shooterOn ? shooterPower * scale : IDLE_POWER;
+        shooterCmd = Math.min(1.0, target * REF_VOLTAGE / battery.getVoltage());
+        shooter.setPower(shooterCmd);
 
-        telemetry.addData("Shooter on", shooterOn);
         telemetry.addData("Shooter power", "%.2f", shooterPower);
         telemetry.addData("Intake", outtake ? "OUTTAKE" : (intakeOn ? "ON" : "off"));
         telemetry.addData("Intake power", "%.2f", intakePower);

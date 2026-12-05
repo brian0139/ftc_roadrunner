@@ -32,8 +32,8 @@ public class FlowerIntakeSubsystem {
 
         // Resets every init: flower starts at the bottom, top limit back to the default
         topPos = DEFAULT_TOP_POS;
-        target = BOTTOM_POS;
-        mode = DOWN;
+        target = topPos;
+        mode = UP;
         flower.setPosition(target);
         timer.reset();
     }

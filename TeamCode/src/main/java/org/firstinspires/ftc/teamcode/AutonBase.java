@@ -80,7 +80,7 @@ public abstract class AutonBase extends LinearOpMode {
         stopper.setPosition(CLOSED_POS);
         hood.setPosition(HOOD_START);
         flower.setDirection(Servo.Direction.REVERSE);
-        flower.setPosition(FLOWER_BOTTOM);
+        flower.setPosition(FLOWER_TOP);   // was FLOWER_BOTTOM: start fully up
 
         turretL.setDirection(TURRET_DIR_L);
         turretR.setDirection(TURRET_DIR_R);

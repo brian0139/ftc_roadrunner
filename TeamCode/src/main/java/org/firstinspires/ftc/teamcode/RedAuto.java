@@ -19,9 +19,7 @@ public class RedAuto extends AutonBase {
                 .splineToLinearHeading(new Pose2d(54.6, -70 + (15.5 / 2), Math.toRadians(0)), Math.toRadians(0))
                 .strafeToLinearHeading(new Vector2d(70 - 13.667 / 2, -70 + 15.5 / 2), Math.toRadians(0))
                 .stopAndAdd(intakeBalls(1.5))
-//                .strafeToLinearHeading(new Vector2d(47, -46), Math.toRadians(180))
-                .splineToLinearHeading(new Pose2d(-38, -22, Math.toRadians(0)), Math.toRadians(0))
-//                .stopAndAdd(aimThenShoot(30, 33, 0, 2))          // second shot at 30-33
-                .strafeToLinearHeading(new Vector2d(-49, -70 + 15.5 / 2), Math.toRadians(90));
+                .strafeToLinearHeading(new Vector2d(0,-46),Math.toRadians(180))
+                .strafeToLinearHeading(new Vector2d(-20,-56),Math.toRadians(0));
     }
 }

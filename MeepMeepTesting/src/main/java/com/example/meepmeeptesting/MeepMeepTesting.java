@@ -28,15 +28,15 @@ public class MeepMeepTesting {
                 // Option: Set theme. Default = ColorSchemeRedDark()
                 .setColorScheme(new ColorSchemeRedDark())
                 .followTrajectorySequence(drive ->
-                        drive.trajectorySequenceBuilder(new Pose2d(70-(15.5/2), -23, Math.toRadians(180)))
+                        drive.trajectorySequenceBuilder(new Pose2d(-70 + (15.5 / 2), 23, Math.toRadians(0)))
                                 .waitSeconds(2)
-                                .splineToLinearHeading(new Pose2d((54.6),(-70+(15.5/2)),Math.toRadians(0)),Math.toRadians(0))
-                                .lineToLinearHeading(new Pose2d((70-13.667/2),(-70+15.5/2),Math.toRadians(0)))
-                                .waitSeconds(1)
-                                .lineToLinearHeading(new Pose2d(47,-46,Math.toRadians(180)))
-                                .splineToLinearHeading(new Pose2d(-38,-22,Math.toRadians(0)),Math.toRadians(0))
-                                .waitSeconds(2)
-                                .lineToLinearHeading(new Pose2d(-49,(-70+15.5/2),Math.toRadians(90)))
+                                .splineToLinearHeading(new Pose2d(-60.6, 64, Math.toRadians(180)), Math.toRadians(180))
+//                                .lineToLinearHeading(new Pose2d(70 - 13.667 / 2, 70 - 15.5 / 2, Math.toRadians(0)))
+                                .waitSeconds(1.5)
+                                .lineToLinearHeading(new Pose2d(0,46, Math.toRadians(180)))
+                                .lineToLinearHeading(new Pose2d(20,57, Math.toRadians(270)))
+//                                .waitSeconds(2)
+//                                .lineToLinearHeading(new Pose2d(-49,(-67+15.5/2),Math.toRadians(90)))
                                 .build()
                 );
 

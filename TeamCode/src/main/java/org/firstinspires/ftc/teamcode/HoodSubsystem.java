@@ -14,7 +14,8 @@ public class HoodSubsystem {
     private static final double START_POS = 0.05;   // hood position at init
     private static final double MIN_POS = 0.05;     // soft limits, set from your real hood stops
     private static final double MAX_POS = 0.7;
-    private static final double SPEED = 0.8;       // position units/sec at full stick
+    private static final double SPEED = 0.3;        // max position units/sec at full stick (was 0.12)
+    private static final double MIN_SPEED = 0.08;   // floor while the stick is held, so it never creeps below the servo's deadband
     private static final double DEADZONE = 0.05;
     private static final double STICK_SIGN = 1;    // flip to -1 if pushing up lowers the hood
     private static final Servo.Direction DIR = Servo.Direction.FORWARD;
@@ -36,7 +37,11 @@ public class HoodSubsystem {
         double input = -gamepad.left_stick_y;
         if (Math.abs(input) < DEADZONE) input = 0;
 
-        target += input * SPEED * dt * STICK_SIGN;
+        double rate = 0;
+        if (input != 0) {
+            rate = Math.signum(input) * (MIN_SPEED + (SPEED - MIN_SPEED) * Math.abs(input));
+        }
+        target += rate * dt * STICK_SIGN;
         target = Math.max(MIN_POS, Math.min(MAX_POS, target));
         hood.setPosition(target);
 
