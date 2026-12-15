@@ -23,19 +23,20 @@ public class TurretSubsystem {
     private final ElapsedTime timer = new ElapsedTime();
     private final ElapsedTime stallTimer = new ElapsedTime();
     private final ElapsedTime unwindTimer = new ElapsedTime();
+    private final ElapsedTime guardTimer = new ElapsedTime();
 
     // ---- Calibrate these ----
     private static final double DEFAULT_FORWARD_DEG = 0;   // used only if nothing has been saved yet
     private static final double ANALOG_SIGN = 1;           // flip to -1 if turning the turret LEFT lowers "Turret angle"
     private static final double TURRET_PER_SERVO = 30.0 / 40.0; // turret degrees per servo degree (measure it)
-    private static final double POWER_SIGN = -1;            // flip to -1 if the turret runs away from its target
+    private static final double POWER_SIGN = 1;            // flip to -1 if the turret runs away from its target (also affects the triggers)
     private static final double TURN_SIGN = 1;             // right trigger = turn right
-    private static final double LL_SIGN = 1;               // flip to -1 if tracking turns away from the tag
+    private static final double LL_SIGN = -1;              // Limelight tracking direction. Flip if it turns away from the tag.
     private static final DcMotorSimple.Direction DIR_L = DcMotorSimple.Direction.FORWARD;
     private static final DcMotorSimple.Direction DIR_R = DcMotorSimple.Direction.FORWARD;
 
     // ---- Cable limit and the fast 360 swing ----
-    private static final double LIMIT_DEG = 200;           // soft limit each way. Must stay above 180 for the swing to fit.
+    private static final double LIMIT_DEG = 190;           // soft limit each way. Must stay above 180 for the swing to fit.
     private static final double UNWIND_MARGIN_DEG = 2;     // start the swing this close to a limit
     private static final double UNWIND_DONE_DEG = 6;       // swing is finished inside this error
     private static final double UNWIND_MAX_POWER = 0.9;    // how fast the swing goes
@@ -48,11 +49,16 @@ public class TurretSubsystem {
     private static final int[][] BLUE_CLUSTERS = {{38, 41}, {42, 45}};
     private static final int PIPELINE = 0;
     private static final double TARGET_OFFSET_DEG = 0;     // aim offset if the camera isn't lined up with the shooter
-    private static final double DEADBAND_DEG = 0.5;
+    private static final double DEADBAND_DEG = 1.0;        // stops inside this error (raise if it hunts at the tag)
     private static final double TRACK_MAX_POWER = 0.35;
-    private static final double MIN_POWER = 0.06;          // overcomes the servo's deadzone
+    private static final double MIN_POWER = 0.05;          // overcomes the servo's deadzone (lower if it overshoots)
     private static final double MANUAL_MAX_POWER = 0.4;
     private static final double DEADZONE = 0.05;
+
+    // ---- Runaway guard: stops tracking if the error keeps growing while the turret is driven hard ----
+    private static final double GUARD_SECONDS = 0.5;
+    private static final double GUARD_GROWTH_DEG = 3.0;
+    private static final double GUARD_MIN_POWER = 0.1;
 
     private double kP = 0.02;     // power per degree of error
     private double kI = 0.0;
@@ -64,11 +70,11 @@ public class TurretSubsystem {
     private double servoRel;                 // unwrapped servo angle relative to forward, degrees
     private double lastRaw;
     private double turretDeg;
-    private boolean autoAim = false, blue = false, feedbackLost = false, unwinding = false;
+    private boolean autoAim = false, blue = false, feedbackLost = false, unwinding = false, wrongSign = false;
     private double unwindTarget = 0;
     private int basket = 0;
     private boolean lastA = false, lastY = false, lastBack = false, lastZero = false;
-    private double integral = 0, lastError = 0;
+    private double integral = 0, lastError = 0, guardErr = 0;
     private boolean hasLast = false;
     private double stallRefDeg = 0;
     private double lastPower = 9;            // only write to the hub when the power changes
@@ -129,6 +135,7 @@ public class TurretSubsystem {
         setPower(0);
         timer.reset();
         stallTimer.reset();
+        guardTimer.reset();
     }
 
     public void setAlliance(boolean blueAlliance) {
@@ -181,9 +188,13 @@ public class TurretSubsystem {
         if (gamepad.a && !lastA) {
             autoAim = !autoAim;
             unwinding = false;
+            wrongSign = false;
         }
         lastA = gamepad.a;
-        if (gamepad.back && !lastBack) feedbackLost = false;
+        if (gamepad.back && !lastBack) {
+            feedbackLost = false;
+            wrongSign = false;
+        }
         lastBack = gamepad.back;
 
         // ---- Limelight ----
@@ -204,21 +215,35 @@ public class TurretSubsystem {
             integral = 0;
             hasLast = false;
         } else {
-            if (autoAim && !feedbackLost && !unwinding && tx != null) {
+            if (autoAim && !feedbackLost && !wrongSign && !unwinding && tx != null) {
                 tracking = true;
-                double error = (tx - TARGET_OFFSET_DEG) * LL_SIGN;   // positive = the tag is to the right
+                double error = (tx - TARGET_OFFSET_DEG) * LL_SIGN;   // positive = turn right
+                if (!hasLast) {
+                    guardErr = error;
+                    guardTimer.reset();
+                }
                 if (Math.abs(error) > DEADBAND_DEG) {
                     integral += error * dt;
                     double derivative = hasLast ? (error - lastError) / dt : 0;
                     double out = kP * error + kI * integral + kD * derivative;
                     if (Math.abs(out) < MIN_POWER) out = Math.signum(error) * MIN_POWER;
                     out = Math.max(-TRACK_MAX_POWER, Math.min(TRACK_MAX_POWER, out));
-                    cmd = -out;    // the tag is to the right, so the turret angle goes down
+                    cmd = -out;    // positive error = turn right, so the turret angle goes down
                 } else {
                     integral = 0;
                 }
                 lastError = error;
                 hasLast = true;
+
+                // Runaway guard: driven hard, but the error keeps growing -> the sign is wrong, so stop
+                if (guardTimer.seconds() > GUARD_SECONDS) {
+                    if (Math.abs(cmd) > GUARD_MIN_POWER && Math.abs(error) > Math.abs(guardErr) + GUARD_GROWTH_DEG) {
+                        wrongSign = true;
+                    }
+                    guardErr = error;
+                    guardTimer.reset();
+                }
+                if (wrongSign) cmd = 0;
 
                 // Pushing into a cable limit: swing a full turn the other way to keep tracking
                 boolean atHigh = turretDeg >= LIMIT_DEG - UNWIND_MARGIN_DEG && cmd > 0;
@@ -262,9 +287,10 @@ public class TurretSubsystem {
         setPower(cmd * POWER_SIGN);
 
         String status = feedbackLost ? "FEEDBACK LOST (press BACK)"
-                : unwinding ? "SWINGING AROUND"
-                  : !autoAim ? "off"
-                    : tracking ? "TRACKING" : "ON (no tag)";
+                : wrongSign ? "WRONG SIGN: flip LL_SIGN (A or BACK clears)"
+                  : unwinding ? "SWINGING AROUND"
+                    : !autoAim ? "off"
+                      : tracking ? "TRACKING" : "ON (no tag)";
         telemetry.addData("Auto-aim", status);
         telemetry.addData("Target", (blue ? "BLUE " : "RED ") + range[0] + "-" + range[1]);
         telemetry.addData("Tags seen / tx", "%d / %s", countOut[0], tx == null ? "none" : String.format("%.2f", tx));
