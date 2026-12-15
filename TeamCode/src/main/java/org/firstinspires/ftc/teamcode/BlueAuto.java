@@ -15,7 +15,7 @@ public class BlueAuto extends AutonBase {
     @Override
     protected TrajectoryActionBuilder buildPath(TrajectoryActionBuilder b) {
         return b
-                .stopAndAdd(aimThenShoot(38, 41, 0.75, 1.25))   // first shot: 38-41
+                .stopAndAdd(aimThenShoot(38, 41,  1.25))   // first shot: 38-41
                 .splineToLinearHeading(new Pose2d(54.6, 70 - (15.5 / 2), Math.toRadians(0)), Math.toRadians(0))
                 .strafeToLinearHeading(new Vector2d(70 - 13.667 / 2, 70 - 15.5 / 2), Math.toRadians(0))
                 .stopAndAdd(intakeBalls(1.5))

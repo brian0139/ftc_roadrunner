@@ -7,35 +7,51 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 
 public class FlowerIntakeSubsystem {
-    private Servo flower;
+    private Servo flowerL, flowerR;
     private final ElapsedTime timer = new ElapsedTime();
 
     // ---- Tunables ----
-    private static final double BOTTOM_POS = 0.040;       // flower fully down
-    private static final double DEFAULT_TOP_POS = 0.46;   // flower fully up at every init (calibrate)
-    private static final double HALF_FRACTION = 0.28;     // halfway position = this fraction of the way from bottom to top
+    private static final double BOTTOM_POS = 0.46;        // flower fully down
+    private static final double DEFAULT_TOP_POS = 0.0;    // flower fully up
+    private static final double HALF_FRACTION = 0.5;     // halfway position = this fraction of the way from bottom to top
     private static final double TOP_STEP = 0.01;          // change per stick-click press
     private static final double SPEED = 0.8;              // position units/sec when moving between positions
-    private static final Servo.Direction DIR = Servo.Direction.REVERSE;
+
+    // The two servos sit on opposite sides, so one usually needs the opposite direction.
+    // If they fight each other (buzzing, heat), flip DIR_R. If both are mounted the same way, set both the same.
+    private static final Servo.Direction DIR_L = Servo.Direction.REVERSE;
+    private static final Servo.Direction DIR_R = Servo.Direction.FORWARD;
+
+    // Trim for the right servo if the two don't line up (added to its commanded position, can be negative)
+    private static final double RIGHT_OFFSET = 0.0;
 
     private static final int DOWN = 0, HALF = 1, UP = 2;
 
-    private double target = BOTTOM_POS;   // where the servo is being commanded now
+    private double target = BOTTOM_POS;   // where the servos are being commanded now
     private int mode = DOWN;
     private double topPos;
     private boolean lastY = false, lastA = false, lastB = false;
     private boolean lastPlus = false, lastMinus = false;
+    private double lastSent = -1;         // only write to the hub when the target changes
 
     public void init(HardwareMap hw) {
-        flower = hw.get(Servo.class, "flowerL");
-        flower.setDirection(DIR);
+        flowerL = hw.get(Servo.class, "flowerL");
+        flowerR = hw.get(Servo.class, "flowerR");
+        flowerL.setDirection(DIR_L);
+        flowerR.setDirection(DIR_R);
 
-        // Resets every init: flower starts at the bottom, top limit back to the default
+        // Resets every init: flower starts fully up, top limit back to the default
         topPos = DEFAULT_TOP_POS;
         target = topPos;
         mode = UP;
-        flower.setPosition(target);
+        send(target);
         timer.reset();
+    }
+
+    private void send(double p) {
+        flowerL.setPosition(p);
+        flowerR.setPosition(Math.max(0, Math.min(1, p + RIGHT_OFFSET)));
+        lastSent = p;
     }
 
     public void update(Gamepad gamepad, Telemetry telemetry) {
@@ -43,11 +59,12 @@ public class FlowerIntakeSubsystem {
         timer.reset();
 
         // Adjust the top limit: right stick click = raise it, left stick click = lower it
-        if (gamepad.right_stick_button && !lastPlus) topPos += TOP_STEP;
-        if (gamepad.left_stick_button && !lastMinus) topPos -= TOP_STEP;
+        // Adjust the top limit: right stick click = raise it (lower number), left stick click = lower it
+        if (gamepad.right_stick_button && !lastPlus) topPos -= TOP_STEP;
+        if (gamepad.left_stick_button && !lastMinus) topPos += TOP_STEP;
         lastPlus = gamepad.right_stick_button;
         lastMinus = gamepad.left_stick_button;
-        topPos = Math.max(BOTTOM_POS + 0.02, Math.min(1.0, topPos));
+        topPos = Math.max(0.0, Math.min(BOTTOM_POS - 0.02, topPos));
 
         // Triangle (Y) = up, cross (A) = down, circle (B) = toggle halfway / down
         if (gamepad.y && !lastY) mode = UP;
@@ -64,7 +81,7 @@ public class FlowerIntakeSubsystem {
         double step = SPEED * dt;
         if (target < goal) target = Math.min(goal, target + step);
         else if (target > goal) target = Math.max(goal, target - step);
-        flower.setPosition(target);
+        if (Math.abs(target - lastSent) > 0.0005) send(target);
 
         telemetry.addData("Flower", mode == UP ? "UP" : (mode == HALF ? "HALF" : "DOWN"));
         telemetry.addData("Flower target", "%.3f", target);
@@ -72,6 +89,6 @@ public class FlowerIntakeSubsystem {
     }
 
     public void stop() {
-        // Servo holds its last position
+        // Servos hold their last position
     }
 }

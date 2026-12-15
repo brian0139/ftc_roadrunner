@@ -63,14 +63,14 @@ public final class MecanumDrive {
                 RevHubOrientationOnRobot.UsbFacingDirection.FORWARD;
 
         // drive model parameters
-        public double inPerTick = 0.00196;
-        public double lateralInPerTick = 0.001297679734194857;
-        public double trackWidthTicks = 5285.503191584858;
+        public double inPerTick = 0.00195501788;
+        public double lateralInPerTick = 0.0013794028155269535;
+        public double trackWidthTicks = 5268.458400267827;
 
         // feedforward parameters (in tick units)
-        public double kS = 1.0534429183932605;
-        public double kV = 0.00029022562453226983;
-        public double kA = 0.000001;
+        public double kS = 1.4345451195266157;
+        public double kV = 0.0002585297777373728;
+        public double kA = 0.00001;
 
         // path profile parameters (in inches)
         public double maxWheelVel = 50;
@@ -82,9 +82,9 @@ public final class MecanumDrive {
         public double maxAngAccel = Math.PI;
 
         // path controller gains
-        public double axialGain = 1;
-        public double lateralGain = 1;
-        public double headingGain = 2; // shared with turn
+        public double axialGain = 3.8;
+        public double lateralGain = 3;
+        public double headingGain = 1.8; // shared with turn
 
         public double axialVelGain = 0.0;
         public double lateralVelGain = 0.0;

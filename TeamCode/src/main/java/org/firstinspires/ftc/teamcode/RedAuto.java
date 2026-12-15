@@ -15,11 +15,11 @@ public class RedAuto extends AutonBase {
     @Override
     protected TrajectoryActionBuilder buildPath(TrajectoryActionBuilder b) {
         return b
-                .stopAndAdd(aimThenShoot(34, 37, 0.75, 1.25))   // first shot at 34-37
+                .stopAndAdd(aimThenShoot(34, 37, 1.25))   // first shot at 34-37 (1.25 = seconds the gate stays open)
                 .splineToLinearHeading(new Pose2d(54.6, -70 + (15.5 / 2), Math.toRadians(0)), Math.toRadians(0))
                 .strafeToLinearHeading(new Vector2d(70 - 13.667 / 2, -70 + 15.5 / 2), Math.toRadians(0))
                 .stopAndAdd(intakeBalls(1.5))
-                .strafeToLinearHeading(new Vector2d(0,-46),Math.toRadians(180))
-                .strafeToLinearHeading(new Vector2d(-20,-56),Math.toRadians(0));
+                .strafeToLinearHeading(new Vector2d(0, -46), Math.toRadians(180))
+                .strafeToLinearHeading(new Vector2d(-20, -56), Math.toRadians(0));
     }
 }

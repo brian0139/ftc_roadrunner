@@ -3,70 +3,84 @@ package org.firstinspires.ftc.teamcode;
 import com.qualcomm.hardware.limelightvision.LLResult;
 import com.qualcomm.hardware.limelightvision.LLResultTypes;
 import com.qualcomm.hardware.limelightvision.Limelight3A;
+import com.qualcomm.hardware.lynx.LynxModule;
+import com.qualcomm.robotcore.hardware.AnalogInput;
 import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.Gamepad;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.util.ReadWriteFile;
 import org.firstinspires.ftc.robotcore.external.Telemetry;
+import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
+
+import java.io.File;
 
 public class TurretSubsystem {
     private CRServo turretL, turretR;
+    private AnalogInput feedback;
     private Limelight3A limelight;
     private final ElapsedTime timer = new ElapsedTime();
+    private final ElapsedTime stallTimer = new ElapsedTime();
+    private final ElapsedTime unwindTimer = new ElapsedTime();
 
-    // ---- Manual control tunables ----
-    private static final double MANUAL_MAX_POWER = 0.4;  // power at a full trigger (start low, raise later)
-    private static final double DEADZONE = 0.05;
-    private static final double TURN_SIGN = 1;           // flip to -1 if the right trigger turns it left
-    // Both were FORWARD in servo mode, so the same power should push the gear the same way.
-    // If the two servos fight each other, flip ONE of these to REVERSE.
+    // ---- Calibrate these ----
+    private static final double DEFAULT_FORWARD_DEG = 0;   // used only if nothing has been saved yet
+    private static final double ANALOG_SIGN = 1;           // flip to -1 if turning the turret LEFT lowers "Turret angle"
+    private static final double TURRET_PER_SERVO = 30.0 / 40.0; // turret degrees per servo degree (measure it)
+    private static final double POWER_SIGN = -1;            // flip to -1 if the turret runs away from its target
+    private static final double TURN_SIGN = 1;             // right trigger = turn right
+    private static final double LL_SIGN = 1;               // flip to -1 if tracking turns away from the tag
     private static final DcMotorSimple.Direction DIR_L = DcMotorSimple.Direction.FORWARD;
     private static final DcMotorSimple.Direction DIR_R = DcMotorSimple.Direction.FORWARD;
 
-    // ---- Auto-aim tunables (Limelight) ----
+    // ---- Cable limit and the fast 360 swing ----
+    private static final double LIMIT_DEG = 200;           // soft limit each way. Must stay above 180 for the swing to fit.
+    private static final double UNWIND_MARGIN_DEG = 2;     // start the swing this close to a limit
+    private static final double UNWIND_DONE_DEG = 6;       // swing is finished inside this error
+    private static final double UNWIND_MAX_POWER = 0.9;    // how fast the swing goes
+    private static final double UNWIND_KP = 0.02;          // slows the swing down as it nears the end
+    private static final double UNWIND_TIMEOUT_SEC = 3.0;
+
+    // ---- Limelight tracking ----
     // Index 0 = audience side, index 1 = side opposite the audience
     private static final int[][] RED_CLUSTERS = {{34, 37}, {30, 33}};
     private static final int[][] BLUE_CLUSTERS = {{38, 41}, {42, 45}};
     private static final int PIPELINE = 0;
-    private static final double TRACK_SIGN = 1;          // flip to -1 if it turns away from the tag
-    private static final double TARGET_OFFSET_DEG = 0;   // aim offset if the camera isn't lined up with the shooter
+    private static final double TARGET_OFFSET_DEG = 0;     // aim offset if the camera isn't lined up with the shooter
     private static final double DEADBAND_DEG = 0.5;
-    private static final double TRACK_MAX_POWER = 0.4;   // cap on tracking power
-    private static final double MIN_POWER = 0.05;        // overcomes the servo's deadzone
+    private static final double TRACK_MAX_POWER = 0.35;
+    private static final double MIN_POWER = 0.06;          // overcomes the servo's deadzone
+    private static final double MANUAL_MAX_POWER = 0.4;
+    private static final double DEADZONE = 0.05;
 
     private double kP = 0.02;     // power per degree of error
     private double kI = 0.0;
     private double kD = 0.002;    // power per (degree/second)
 
     // ---- State ----
-    private boolean blueAlliance = false;
-    private int basket = 0;       // 0 = audience side, 1 = opposite side
-    private boolean lastY = false;
-    private boolean autoAim = false;
-    private boolean lastA = false;
+    private final File forwardFile = AppUtil.getInstance().getSettingsFile("turret_forward.txt");
+    private double forwardDeg = DEFAULT_FORWARD_DEG;
+    private double servoRel;                 // unwrapped servo angle relative to forward, degrees
+    private double lastRaw;
+    private double turretDeg;
+    private boolean autoAim = false, blue = false, feedbackLost = false, unwinding = false;
+    private double unwindTarget = 0;
+    private int basket = 0;
+    private boolean lastA = false, lastY = false, lastBack = false, lastZero = false;
     private double integral = 0, lastError = 0;
     private boolean hasLast = false;
-    private double lastPower = 9;  // only write to the hub when the power changes
+    private double stallRefDeg = 0;
+    private double lastPower = 9;            // only write to the hub when the power changes
 
-    public void init(HardwareMap hw) {
-        turretL = hw.get(CRServo.class, "turretL");
-        turretR = hw.get(CRServo.class, "turretR");
-        turretL.setDirection(DIR_L);
-        turretR.setDirection(DIR_R);
-        setPower(0);
-
-        limelight = hw.get(Limelight3A.class, "limelight");
-        limelight.pipelineSwitch(PIPELINE);
-        limelight.setPollRateHz(100);
-        limelight.start();
-
-        timer.reset();
+    private static double wrap180(double a) {
+        while (a > 180) a -= 360;
+        while (a <= -180) a += 360;
+        return a;
     }
 
-    public void setAlliance(boolean blue) {
-        blueAlliance = blue;
-        basket = 0;
+    private double readRawDeg() {
+        return feedback.getVoltage() / feedback.getMaxVoltage() * 360.0;
     }
 
     private void setPower(double p) {
@@ -77,77 +91,192 @@ public class TurretSubsystem {
         }
     }
 
-    public void update(Gamepad gamepad, Telemetry telemetry) {
-        double dt = Math.min(timer.seconds(), 0.1);
-        timer.reset();
+    public void init(HardwareMap hw) {
+        for (LynxModule m : hw.getAll(LynxModule.class)) {
+            m.setBulkCachingMode(LynxModule.BulkCachingMode.AUTO);
+        }
+        turretL = hw.get(CRServo.class, "turretL");
+        turretR = hw.get(CRServo.class, "turretR");
+        turretL.setDirection(DIR_L);
+        turretR.setDirection(DIR_R);
+        feedback = hw.get(AnalogInput.class, "turretPos");
 
-        // Y swaps between the two baskets on your alliance
-        if (gamepad.y && !lastY) basket = 1 - basket;
-        lastY = gamepad.y;
+        limelight = hw.get(Limelight3A.class, "limelight");
+        limelight.pipelineSwitch(PIPELINE);
+        limelight.setPollRateHz(100);
+        limelight.start();
 
-        int[] range = (blueAlliance ? BLUE_CLUSTERS : RED_CLUSTERS)[basket];
-        int minId = range[0], maxId = range[1];
-
-        // Average tx over the visible tags in the cluster
-        Double tx = null;
-        int tagCount = 0;
-        LLResult result = limelight.getLatestResult();
-        if (result != null && result.isValid()) {
-            double sum = 0;
-            for (LLResultTypes.FiducialResult f : result.getFiducialResults()) {
-                int id = f.getFiducialId();
-                if (id >= minId && id <= maxId) {
-                    sum += f.getTargetXDegrees();
-                    tagCount++;
-                }
+        // Load the saved "straight forward" reading
+        try {
+            if (forwardFile.exists()) {
+                forwardDeg = Double.parseDouble(ReadWriteFile.readFile(forwardFile).trim());
             }
-            if (tagCount > 0) tx = sum / tagCount;
+        } catch (Exception e) {
+            forwardDeg = DEFAULT_FORWARD_DEG;
         }
 
-        // Triggers: manual control (right = right, left = left)
+        // Initial turret angle. One analog sweep covers 270 turret degrees, so pick the turn closest to where
+        // the turret was last (saved from the previous OpMode), or closest to forward if nothing was saved.
+        double raw = readRawDeg();
+        double rel0 = wrap180(ANALOG_SIGN * (raw - forwardDeg));
+        double est = PoseStorage.turretValid ? PoseStorage.turretDeg / TURRET_PER_SERVO : 0;
+        rel0 += 360.0 * Math.round((est - rel0) / 360.0);
+        servoRel = rel0;
+        lastRaw = raw;
+        turretDeg = servoRel * TURRET_PER_SERVO;
+        stallRefDeg = turretDeg;
+
+        setPower(0);
+        timer.reset();
+        stallTimer.reset();
+    }
+
+    public void setAlliance(boolean blueAlliance) {
+        blue = blueAlliance;
+        basket = 0;
+    }
+
+    private Double readTx(int minId, int maxId, int[] countOut) {
+        LLResult result = limelight.getLatestResult();
+        if (result == null || !result.isValid()) return null;
+        double sum = 0;
+        int count = 0;
+        for (LLResultTypes.FiducialResult f : result.getFiducialResults()) {
+            int id = f.getFiducialId();
+            if (id >= minId && id <= maxId) {
+                sum += f.getTargetXDegrees();
+                count++;
+            }
+        }
+        countOut[0] = count;
+        return count > 0 ? sum / count : null;
+    }
+
+    public void update(Gamepad gamepad, Telemetry telemetry) {
+        double dt = Math.min(Math.max(timer.seconds(), 1e-3), 0.1);
+        timer.reset();
+
+        // ---- Measure the turret angle (counts every wrap past 3.3 V) ----
+        double raw = readRawDeg();
+        servoRel += ANALOG_SIGN * wrap180(raw - lastRaw);
+        lastRaw = raw;
+        turretDeg = servoRel * TURRET_PER_SERVO;
+
+        // Click BOTH sticks (gamepad2) with the turret pointing straight forward to save that as 0 degrees
+        boolean zeroCombo = gamepad.left_stick_button && gamepad.right_stick_button;
+        if (zeroCombo && !lastZero) {
+            forwardDeg = raw;
+            servoRel = 0;
+            turretDeg = 0;
+            stallRefDeg = 0;
+            feedbackLost = false;
+            unwinding = false;
+            ReadWriteFile.writeFile(forwardFile, String.valueOf(forwardDeg));
+        }
+        lastZero = zeroCombo;
+
+        // ---- Buttons ----
+        if (gamepad.y && !lastY) basket = 1 - basket;
+        lastY = gamepad.y;
+        if (gamepad.a && !lastA) {
+            autoAim = !autoAim;
+            unwinding = false;
+        }
+        lastA = gamepad.a;
+        if (gamepad.back && !lastBack) feedbackLost = false;
+        lastBack = gamepad.back;
+
+        // ---- Limelight ----
+        int[] range = (blue ? BLUE_CLUSTERS : RED_CLUSTERS)[basket];
+        int[] countOut = {0};
+        Double tx = readTx(range[0], range[1], countOut);
+
         double manual = gamepad.right_trigger - gamepad.left_trigger;
         boolean manualActive = Math.abs(manual) >= DEADZONE;
 
-        // A toggles auto-aim on/off
-        if (gamepad.a && !lastA) autoAim = !autoAim;
-        lastA = gamepad.a;
+        // cmd is in turret-angle terms: positive = turn left (turret angle goes up)
+        double cmd = 0;
+        boolean tracking = false;
 
-        boolean tracking = autoAim && tx != null && !manualActive;
-
-        double power = 0;
         if (manualActive) {
-            power = manual * MANUAL_MAX_POWER * TURN_SIGN;
-        } else if (tracking) {
-            double error = tx - TARGET_OFFSET_DEG;
-            if (Math.abs(error) > DEADBAND_DEG) {
-                integral += error * dt;
-                double derivative = hasLast && dt > 0 ? (error - lastError) / dt : 0;
-                power = kP * error + kI * integral + kD * derivative;
-                if (Math.abs(power) < MIN_POWER) power = Math.signum(error) * MIN_POWER;
-                power = Math.max(-TRACK_MAX_POWER, Math.min(TRACK_MAX_POWER, power)) * TRACK_SIGN;
-            } else {
-                integral = 0;
-            }
-            lastError = error;
-            hasLast = true;
-        }
-
-        if (!tracking) {
+            unwinding = false;
+            cmd = -manual * TURN_SIGN * MANUAL_MAX_POWER;
             integral = 0;
             hasLast = false;
+        } else {
+            if (autoAim && !feedbackLost && !unwinding && tx != null) {
+                tracking = true;
+                double error = (tx - TARGET_OFFSET_DEG) * LL_SIGN;   // positive = the tag is to the right
+                if (Math.abs(error) > DEADBAND_DEG) {
+                    integral += error * dt;
+                    double derivative = hasLast ? (error - lastError) / dt : 0;
+                    double out = kP * error + kI * integral + kD * derivative;
+                    if (Math.abs(out) < MIN_POWER) out = Math.signum(error) * MIN_POWER;
+                    out = Math.max(-TRACK_MAX_POWER, Math.min(TRACK_MAX_POWER, out));
+                    cmd = -out;    // the tag is to the right, so the turret angle goes down
+                } else {
+                    integral = 0;
+                }
+                lastError = error;
+                hasLast = true;
+
+                // Pushing into a cable limit: swing a full turn the other way to keep tracking
+                boolean atHigh = turretDeg >= LIMIT_DEG - UNWIND_MARGIN_DEG && cmd > 0;
+                boolean atLow = turretDeg <= -LIMIT_DEG + UNWIND_MARGIN_DEG && cmd < 0;
+                if (atHigh || atLow) {
+                    unwinding = true;
+                    unwindTarget = turretDeg - Math.signum(turretDeg) * 360.0;
+                    unwindTimer.reset();
+                }
+            }
+            if (!tracking) {
+                integral = 0;
+                hasLast = false;
+            }
+
+            if (unwinding) {
+                double err = unwindTarget - turretDeg;
+                if (Math.abs(err) < UNWIND_DONE_DEG || unwindTimer.seconds() > UNWIND_TIMEOUT_SEC) {
+                    unwinding = false;
+                    cmd = 0;
+                } else {
+                    cmd = UNWIND_KP * err;
+                    if (Math.abs(cmd) < MIN_POWER) cmd = Math.signum(err) * MIN_POWER;
+                    cmd = Math.max(-UNWIND_MAX_POWER, Math.min(UNWIND_MAX_POWER, cmd));
+                }
+            }
         }
 
-        setPower(power);
+        // ---- Cable limits: never drive further out ----
+        if (turretDeg >= LIMIT_DEG && cmd > 0) cmd = 0;
+        if (turretDeg <= -LIMIT_DEG && cmd < 0) cmd = 0;
 
-        telemetry.addData("Turret power", "%.2f", power);
-        telemetry.addData("Tags seen", tagCount);
-        telemetry.addData("tx (deg)", tx == null ? "none" : String.format("%.2f", tx));
-        telemetry.addData("Auto-aim", autoAim ? (tracking ? "TRACKING" : "ON (no tag)") : "off");
-        telemetry.addData("Target", (blueAlliance ? "BLUE " : "RED ") + minId + "-" + maxId);
+        // ---- Feedback fault: commanded hard but the angle isn't changing ----
+        if (Math.abs(cmd) <= 0.25 || Math.abs(turretDeg - stallRefDeg) > 1.0) {
+            stallRefDeg = turretDeg;
+            stallTimer.reset();
+        }
+        if (stallTimer.seconds() > 0.6) feedbackLost = true;
+        if (feedbackLost) cmd = 0;
+
+        setPower(cmd * POWER_SIGN);
+
+        String status = feedbackLost ? "FEEDBACK LOST (press BACK)"
+                : unwinding ? "SWINGING AROUND"
+                  : !autoAim ? "off"
+                    : tracking ? "TRACKING" : "ON (no tag)";
+        telemetry.addData("Auto-aim", status);
+        telemetry.addData("Target", (blue ? "BLUE " : "RED ") + range[0] + "-" + range[1]);
+        telemetry.addData("Tags seen / tx", "%d / %s", countOut[0], tx == null ? "none" : String.format("%.2f", tx));
+        telemetry.addData("Turret angle", "%.1f deg (limit +/-%.0f)", turretDeg, LIMIT_DEG);
+        telemetry.addData("Analog raw", "%.1f deg  (%.3f V)", raw, feedback.getVoltage());
+        telemetry.addData("Saved forward", "%.1f deg (click both sticks to set)", forwardDeg);
     }
 
     public void stop() {
         setPower(0);
         limelight.stop();
+        PoseStorage.turretDeg = turretDeg;
+        PoseStorage.turretValid = true;
     }
 }
