@@ -21,7 +21,6 @@ public class BlueAutoFull extends AutonBase {
                 .stopAndAdd(aimThenShoot(34, -37, 1.25))
                 // go to the blue alliance station (north‑east)
                 .splineToLinearHeading(new Pose2d(54.6, 62.25, 0),Math.toRadians(0))
-
                 // strafe to the same corner, now facing north
                 .strafeToLinearHeading(new Vector2d(70 - 13.667 / 2, 62.25),0) // X unchanged, Y mirrored
                 // pick up the balls at the corner
