@@ -46,13 +46,14 @@ public class MeepMeepTesting_Red_Aaron {
                                         .lineToLinearHeading(new Pose2d(24,(-70+15.5/2+8),Math.toRadians(270))) //flower position
                                         .waitSeconds(2)
 
+                                        .splineToLinearHeading(new Pose2d(38,-50,Math.toRadians(180)),Math.toRadians(180))
+                                        .lineToLinearHeading(new Pose2d(-34,-47,Math.toRadians(180)))
+
                                         //shoot
-                                        .lineToLinearHeading(new Pose2d(47,-12,Math.toRadians(180))) //shoot
+                                        .splineToLinearHeading(new Pose2d(-48,-12,Math.toRadians(0)),Math.toRadians(0))
                                         .waitSeconds(2)
 
                                         //drive to other side flower
-                                        .splineToLinearHeading(new Pose2d(37,-47,Math.toRadians(180)),Math.toRadians(180))
-                                        .lineToLinearHeading(new Pose2d(-34,-47,Math.toRadians(180)))
                                         .splineToLinearHeading(new Pose2d(-70+15.5/2+8,-24,Math.toRadians(180)),Math.toRadians(180))
                                         .waitSeconds(2)
 

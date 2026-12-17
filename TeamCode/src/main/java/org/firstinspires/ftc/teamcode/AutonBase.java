@@ -232,6 +232,33 @@ public abstract class AutonBase extends LinearOpMode {
         );
     }
 
+    protected Action intakeON() {
+        return new SequentialAction(
+                new InstantAction(() -> intake.setPower(INTAKE_POWER))
+        );
+    }
+
+    protected Action intakeOFF() {
+        return new SequentialAction(
+                new InstantAction(() -> intake.setPower(0))
+        );
+    }
+
+    protected Action flowerDOWN() {
+        return new ParallelAction(
+                new InstantAction(() -> flowerR.setPosition(.75)),
+                new InstantAction(() -> flowerL.setPosition(.75))
+        );
+    }
+
+    protected Action flowerUP() {
+        return new ParallelAction(
+                new InstantAction(() -> flowerR.setPosition(0)),
+                new InstantAction(() -> flowerL.setPosition(0))
+        );
+    }
+
+
     // ================= Turret aiming =================
 
     private Double readTx(int minId, int maxId) {
