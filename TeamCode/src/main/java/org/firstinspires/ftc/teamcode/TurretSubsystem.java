@@ -13,10 +13,15 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.ReadWriteFile;
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.Position;
 
 import java.io.File;
 
 public class TurretSubsystem {
+    private double rawDistIn = Double.NaN;
+    private double distanceIn = Double.NaN;
+    private final ElapsedTime lastTagTimer = new ElapsedTime();
     private CRServo turretL, turretR;
     private AnalogInput feedback;
     private Limelight3A limelight;
@@ -96,6 +101,7 @@ public class TurretSubsystem {
             lastPower = p;
         }
     }
+    public double getDistanceIn() { return distanceIn; }
 
     public void init(HardwareMap hw) {
         for (LynxModule m : hw.getAll(LynxModule.class)) {
@@ -144,18 +150,22 @@ public class TurretSubsystem {
     }
 
     private Double readTx(int minId, int maxId, int[] countOut) {
+        rawDistIn = Double.NaN;
         LLResult result = limelight.getLatestResult();
         if (result == null || !result.isValid()) return null;
-        double sum = 0;
+        double sum = 0, dsum = 0;
         int count = 0;
         for (LLResultTypes.FiducialResult f : result.getFiducialResults()) {
             int id = f.getFiducialId();
             if (id >= minId && id <= maxId) {
                 sum += f.getTargetXDegrees();
+                Position pos = f.getTargetPoseCameraSpace().getPosition().toUnit(DistanceUnit.INCH);
+                dsum += Math.sqrt(pos.x * pos.x + pos.y * pos.y + pos.z * pos.z);
                 count++;
             }
         }
         countOut[0] = count;
+        if (count > 0) rawDistIn = dsum / count;
         return count > 0 ? sum / count : null;
     }
 
@@ -201,6 +211,12 @@ public class TurretSubsystem {
         int[] range = (blue ? BLUE_CLUSTERS : RED_CLUSTERS)[basket];
         int[] countOut = {0};
         Double tx = readTx(range[0], range[1], countOut);
+        if (!Double.isNaN(rawDistIn)) {
+            distanceIn = Double.isNaN(distanceIn) ? rawDistIn : 0.8 * distanceIn + 0.2 * rawDistIn;
+            lastTagTimer.reset();
+        } else if (lastTagTimer.seconds() > 0.5) {
+            distanceIn = Double.NaN;   // no tag for half a second
+        }
 
         double manual = gamepad.right_trigger - gamepad.left_trigger;
         boolean manualActive = Math.abs(manual) >= DEADZONE;
