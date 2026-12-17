@@ -2,11 +2,15 @@ package org.firstinspires.ftc.teamcode;
 
 import com.acmerobotics.roadrunner.Pose2d;
 import com.qualcomm.hardware.lynx.LynxModule;
+import com.qualcomm.hardware.limelightvision.LLResult;
+import com.qualcomm.hardware.limelightvision.LLResultTypes;
+import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.hardware.AnalogInput;
 import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.Gamepad;
 import com.qualcomm.robotcore.hardware.HardwareMap;
+//import com.qualcomm.robotcore.hardware.LynxModule;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.ReadWriteFile;
 import org.firstinspires.ftc.robotcore.external.Telemetry;
@@ -181,7 +185,8 @@ public class OdoTurretSubsystem {
 
         double[] b = (blue ? BLUE_BASKETS : RED_BASKETS)[basket];
         // The basket's direction relative to the robot's heading; + means it is to the robot's left
-        double desired = Math.toDegrees(Math.atan2(Math.sin(Math.atan2(b[1] - ty, b[0] - tx) - h),
+        double desired = Math.toDegrees(Math.atan2(
+                Math.sin(Math.atan2(b[1] - ty, b[0] - tx) - h),
                 Math.cos(Math.atan2(b[1] - ty, b[0] - tx) - h)));
 
         // Inside the window: aim at it. Outside: go to whichever end (front or back) is closer in angle.
@@ -203,26 +208,38 @@ public class OdoTurretSubsystem {
         // ---- Decide what to do (cmd is positive = turn left, in turret-angle terms) ----
         double manual = gamepad.right_trigger - gamepad.left_trigger;
         double cmd;
+
         if (Math.abs(manual) >= DEADZONE) {
+            // manual override: ignore auto-aim, reset holdTarget
             cmd = -manual * TURN_SIGN * MANUAL_MAX_POWER;
             holdTarget = turretDeg;
         } else {
-            if (autoAim && !feedbackLost) holdTarget = best;
-            holdTarget = Math.max(WINDOW_MIN_DEG, Math.min(WINDOW_MAX_DEG, holdTarget));
-            double err = holdTarget - turretDeg;
-            if (Math.abs(err) < DEADBAND_DEG) {
-                cmd = 0;
+            if (autoAim && !feedbackLost) {
+                // compute desiredSigned = desired (already signed)
+                holdTarget = desired; // set target to the signed angle
+                double err = desired - turretDeg;
+                // wrap error to shortest rotation (‑180 … +180)
+                double errWrapped = ((desired - turretDeg) + 180) % 360 - 180;
+
+                if (Math.abs(errWrapped) < DEADBAND_DEG) {
+                    cmd = 0;
+                } else {
+                    cmd = KP * errWrapped - KD * omegaF;
+                    double cap = Math.abs(errWrapped) > FAR_ERR_DEG ? FAR_MAX_POWER : NEAR_MAX_POWER;
+                    cmd = Math.max(-cap, Math.min(cap, cmd));
+                }
             } else {
-                cmd = KP * err - KD * omegaF;
-                if (Math.abs(cmd) < MIN_POWER) cmd = Math.signum(err) * MIN_POWER;
-                double cap = Math.abs(err) > FAR_ERR_DEG ? FAR_MAX_POWER : NEAR_MAX_POWER;
-                cmd = Math.max(-cap, Math.min(cap, cmd));
+                // manual mode or no auto-aim: keep previous holdTarget (or 0)
+                // manual override already set holdTarget = turretDeg, so cmd stays as computed above
+                // if we are not in auto‑aim we simply keep cmd = 0 (no command)
+                cmd = 0;
             }
         }
 
         // ---- Window limits: never drive past the front or back end ----
-        if (turretDeg >= WINDOW_MAX_DEG && cmd > 0) cmd = 0;
-        if (turretDeg <= WINDOW_MIN_DEG && cmd < 0) cmd = 0;
+        // Use absolute values to respect both sides of the window
+        if (Math.abs(turretDeg) >= WINDOW_MAX_DEG && cmd > 0) cmd = 0;
+        if (Math.abs(turretDeg) <= WINDOW_MIN_DEG && cmd < 0) cmd = 0;
 
         // ---- Feedback fault: commanded hard but the angle isn't changing ----
         if (Math.abs(cmd) <= 0.25 || Math.abs(turretDeg - stallRefDeg) > 1.0) {
@@ -234,8 +251,10 @@ public class OdoTurretSubsystem {
 
         setPower(cmd * POWER_SIGN);
 
-        telemetry.addData("Auto-aim", feedbackLost ? "FEEDBACK LOST (press BACK)"
-                : (autoAim ? (reachable ? "ON" : "ON (basket off the window, going " + edge + ")") : "off"));
+        // telemetry (unchanged)
+        String status = feedbackLost ? "FEEDBACK LOST (press BACK)"
+                : (autoAim ? (reachable ? "ON" : "ON (basket off the window, going " + edge + ")") : "off");
+        telemetry.addData("Auto-aim", status);
         telemetry.addData("Basket", (blue ? "BLUE #" : "RED #") + basket);
         telemetry.addData("Turret angle", "%.1f deg (target %.1f) window [%.0f, %.0f]",
                 turretDeg, holdTarget, WINDOW_MIN_DEG, WINDOW_MAX_DEG);

@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode;
 
+import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
@@ -14,6 +15,11 @@ public class RobotTeleOp extends LinearOpMode {
 
     @Override
     public void runOpMode() {
+        // Bulk caching: reads from each hub (encoders, velocity, analog) are fetched once per loop
+        for (LynxModule hub : hardwareMap.getAll(LynxModule.class)) {
+            hub.setBulkCachingMode(LynxModule.BulkCachingMode.AUTO);
+        }
+
         drive.init(hardwareMap);
         shooter.init(hardwareMap);
         turret.init(hardwareMap);
@@ -34,13 +40,13 @@ public class RobotTeleOp extends LinearOpMode {
 
         while (opModeIsActive()) {
             shooter.addStatus(telemetry);                   // flywheel status at the very top
-            drive.update(gamepad1, telemetry);
-            stopper.update(gamepad2, telemetry);
+            drive.update(gamepad1, telemetry);              // gamepad1: driving
+            stopper.update(gamepad2, telemetry);            // gamepad2: stopper
             shooter.setFeeding(stopper.isOpen());
-            shooter.update(gamepad1, gamepad2, telemetry);
-            turret.update(gamepad2, telemetry);
-            hood.update(gamepad2, telemetry);
-            flower.update(gamepad1, telemetry);
+            shooter.update(gamepad1, gamepad2, telemetry);  // intake: both, shooter: gamepad2
+            turret.update(gamepad2, telemetry);             // gamepad2: turret
+            hood.update(gamepad2, telemetry);               // gamepad2: hood
+            flower.update(gamepad1, telemetry);             // gamepad1: flower
             telemetry.update();
         }
 

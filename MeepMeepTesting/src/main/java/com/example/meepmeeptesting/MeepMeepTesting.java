@@ -28,17 +28,27 @@ public class MeepMeepTesting {
                 // Option: Set theme. Default = ColorSchemeRedDark()
                 .setColorScheme(new ColorSchemeRedDark())
                 .followTrajectorySequence(drive ->
-                        drive.trajectorySequenceBuilder(new Pose2d(-70 + (15.5 / 2), 23, Math.toRadians(0)))
-                                .waitSeconds(2)
-                                .splineToLinearHeading(new Pose2d(-60.6, 64, Math.toRadians(180)), Math.toRadians(180))
-//                                .lineToLinearHeading(new Pose2d(70 - 13.667 / 2, 70 - 15.5 / 2, Math.toRadians(0)))
-                                .waitSeconds(1.5)
-                                .lineToLinearHeading(new Pose2d(0,46, Math.toRadians(180)))
-                                .lineToLinearHeading(new Pose2d(20,57, Math.toRadians(270)))
-//                                .waitSeconds(2)
-//                                .lineToLinearHeading(new Pose2d(-49,(-67+15.5/2),Math.toRadians(90)))
-                                .build()
-                );
+                        drive.trajectorySequenceBuilder(new Pose2d(70 - (15.5 / 2), -23, Math.toRadians(180)))
+//                                .stopAndAdd(aimThenShoot(34, 37, 1.25))   // first shot at the 34-37 basket
+                                .lineToLinearHeading(new Pose2d(50,-27, Math.toRadians(270)))
+                                .lineTo(new Vector2d(70-(15.5/2),-35))
+//                                .stopAndAdd(intakeOn())
+//                                .stopAndAdd(raiseFlower())
+                                .lineTo(new Vector2d(70-15.5/2,-70+13.33))
+                                .waitSeconds(0.5)
+//                                .stopAndAdd(intakeOff())
+//                .splineToLinearHeading(new Pose2d(54.6, -70 + (15.5 / 2), Math.toRadians(0)), Math.toRadians(0))
+//                .strafeToLinearHeading(new Vector2d(70 - 13.667 / 2, -70 + 15.5 / 2), Math.toRadians(0))
+//                .stopAndAdd(intakeBalls(1.5))                // pick up the balls at the corner
+                                .lineToLinearHeading(new Pose2d(0, -46, Math.toRadians(180)))
+                                .splineToLinearHeading(new Pose2d(-50, -22, Math.toRadians(0)), Math.toRadians(0))
+                                .lineToLinearHeading(new Pose2d(-55,-22, Math.toRadians(180)))
+                                .lineTo(new Vector2d(-50,-22))
+                                .lineToLinearHeading(new Pose2d(-20,-56,Math.toRadians(0)))
+
+//                                .stopAndAdd(aimThenShoot(30, 33, 2))         // second shot at the other basket (30-33)
+//                                .lineToLinearHeading(new Pose2d(-49, -70 + 15.5 / 2, Math.toRadians(90)))
+                                .build());
 
         // Set field image
         meepMeep.setBackground(field)

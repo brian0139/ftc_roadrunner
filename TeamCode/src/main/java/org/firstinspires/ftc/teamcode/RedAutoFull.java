@@ -16,12 +16,26 @@ public class RedAutoFull extends AutonBase {
     protected TrajectoryActionBuilder buildPath(TrajectoryActionBuilder b) {
         return b
                 .stopAndAdd(aimThenShoot(34, 37, 1.25))   // first shot at the 34-37 basket
-                .splineToLinearHeading(new Pose2d(54.6, -70 + (15.5 / 2), Math.toRadians(0)), Math.toRadians(0))
-                .strafeToLinearHeading(new Vector2d(70 - 13.667 / 2, -70 + 15.5 / 2), Math.toRadians(0))
-                .stopAndAdd(intakeBalls(1.5))                // pick up the balls at the corner
-                .strafeToLinearHeading(new Vector2d(47, -46), Math.toRadians(180))
-                .splineToLinearHeading(new Pose2d(-38, -22, Math.toRadians(0)), Math.toRadians(0))
+                .strafeToLinearHeading(new Vector2d(50,-27), Math.toRadians(270))
+                .strafeToConstantHeading(new Vector2d(70-(15.5/2)+1,-35))
+                .stopAndAdd(intakeOn())
+                .stopAndAdd(raiseFlower())
+                .strafeToConstantHeading(new Vector2d(70-15.5/2,-70+13.33))
+                .waitSeconds(0.5)
+                .stopAndAdd(intakeOff())
+//                .splineToLinearHeading(new Pose2d(54.6, -70 + (15.5 / 2), Math.toRadians(0)), Math.toRadians(0))
+//                .strafeToLinearHeading(new Vector2d(70 - 13.667 / 2, -70 + 15.5 / 2), Math.toRadians(0))
+//                .stopAndAdd(intakeBalls(1.5))                // pick up the balls at the corner
+                .strafeToLinearHeading(new Vector2d(0, -46), Math.toRadians(180))
+                .splineToLinearHeading(new Pose2d(-50, -22, Math.toRadians(0)), Math.toRadians(0))
                 .stopAndAdd(aimThenShoot(30, 33, 2))         // second shot at the other basket (30-33)
-                .strafeToLinearHeading(new Vector2d(-49, -70 + 15.5 / 2), Math.toRadians(90));   // park
+                .stopAndAdd(lowerFlower())
+                .strafeToLinearHeading(new Vector2d(-55, -22), Math.toRadians(180))
+                .stopAndAdd(intakeOn())
+                .waitSeconds(1)
+                .stopAndAdd(intakeOff())
+                .strafeTo(new Vector2d(-50,-22))
+                .stopAndAdd(raiseFlower())
+                .strafeToLinearHeading(new Vector2d(-20, -56), Math.toRadians(0));
     }
 }

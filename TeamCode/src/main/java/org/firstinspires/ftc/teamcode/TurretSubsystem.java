@@ -29,7 +29,7 @@ public class TurretSubsystem {
     private static final double DEFAULT_FORWARD_DEG = 0;   // used only if nothing has been saved yet
     private static final double ANALOG_SIGN = 1;           // flip to -1 if turning the turret LEFT lowers "Turret angle"
     private static final double TURRET_PER_SERVO = 30.0 / 40.0; // turret degrees per servo degree (measure it)
-    private static final double POWER_SIGN = 1;            // flip to -1 if the turret runs away from its target (also affects the triggers)
+    private static final double POWER_SIGN = -1;            // flip to -1 if the turret runs away from its target (also affects the triggers)
     private static final double TURN_SIGN = 1;             // right trigger = turn right
     private static final double LL_SIGN = -1;              // Limelight tracking direction. Flip if it turns away from the tag.
     private static final DcMotorSimple.Direction DIR_L = DcMotorSimple.Direction.FORWARD;
