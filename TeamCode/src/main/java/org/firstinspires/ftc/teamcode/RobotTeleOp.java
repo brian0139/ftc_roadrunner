@@ -7,6 +7,7 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 @TeleOp(name = "RobotTeleOp")
 public class RobotTeleOp extends LinearOpMode {
     private final DriveSubsystem drive = new DriveSubsystem();
+    private final ShotLogger logger = new ShotLogger();
     private final ShooterSubsystem shooter = new ShooterSubsystem();
     private final TurretSubsystem turret = new TurretSubsystem();
     private final ShooterStopperSubsystem stopper = new ShooterStopperSubsystem();
@@ -34,6 +35,9 @@ public class RobotTeleOp extends LinearOpMode {
             if (gamepad2.x) blue = true;
             telemetry.addData("Alliance", blue ? "BLUE" : "RED");
             telemetry.addLine("Gamepad2: B = red, X = blue");
+            logger.update(gamepad2, turret.getDistanceIn(), hood.getPosition(),
+                    shooter.getShooterFraction(), shooter.getTargetTps(), shooter.getMeasuredTps(),
+                    shooter.getIntakePower(), shooter.isShooterOn(), telemetry);
             telemetry.update();
         }
         turret.setAlliance(blue);

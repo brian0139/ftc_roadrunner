@@ -56,7 +56,7 @@ public class TurretSubsystem {
     private static final double TARGET_OFFSET_DEG = 0;     // aim offset if the camera isn't lined up with the shooter
     private static final double DEADBAND_DEG = 1.0;        // stops inside this error (raise if it hunts at the tag)
     private static final double TRACK_MAX_POWER = 0.35;
-    private static final double MIN_POWER = 0.05;          // overcomes the servo's deadzone (lower if it overshoots)
+    private static final double MIN_POWER = 0.03;          // overcomes the servo's deadzone (lower if it overshoots)
     private static final double MANUAL_MAX_POWER = 0.4;
     private static final double DEADZONE = 0.05;
 

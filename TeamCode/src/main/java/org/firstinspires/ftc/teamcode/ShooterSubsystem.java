@@ -71,6 +71,13 @@ public class ShooterSubsystem {
                 shooterOn ? "SHOOTING" : "IDLE", measured, desired, ready ? "READY" : "");
     }
 
+    public double getShooterFraction() { return shooterFraction; }
+    public double getTargetTps() { return desired; }
+    public double getMeasuredTps() { return measured; }
+    public double getIntakePower() { return intakePower; }
+    public boolean isShooterOn() { return shooterOn; }
+
+
     // driver = gamepad1 (intake only), operator = gamepad2 (shooter + intake)
     public void update(Gamepad driver, Gamepad operator, Telemetry telemetry) {
         double dt = Math.min(timer.seconds(), 0.1);

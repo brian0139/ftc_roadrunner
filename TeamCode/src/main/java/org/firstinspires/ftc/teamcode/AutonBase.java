@@ -208,14 +208,14 @@ public abstract class AutonBase extends LinearOpMode {
 // 4. gate opens and intake runs forward together  5. close the gate
     // 1. hood up + flower lowers to the middle  2. flywheel starts + intake backs balls off the gate
 // 3. aim and wait out the spin-up  4. gate opens and intake runs forward  5. close the gate
-    protected Action aimThenShoot(int minId, int maxId, double feedSeconds) {
+    protected Action aimThenShoot(int minId, int maxId, double hoodpos, double shotPower, double feedSeconds) {
         return new SequentialAction(
                 new InstantAction(() -> {
-                    hood.setPosition(HOOD_SHOOT_POS);
+                    hood.setPosition(hoodpos);
                     setFlower(FLOWER_MID);
                 }),
                 new InstantAction(() -> {
-                    shooter.setPower(SHOOTER_POWER);
+                    shooter.setPower(shotPower);
                     intake.setPower(-OUTTAKE_POWER);
                 }),
                 new ParallelAction(

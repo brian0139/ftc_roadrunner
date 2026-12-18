@@ -29,6 +29,8 @@ public class HoodSubsystem {
         timer.reset();
     }
 
+    public double getPosition() { return target; }
+
     public void update(Gamepad gamepad, Telemetry telemetry) {
         double dt = Math.min(timer.seconds(), 0.1);
         timer.reset();
