@@ -36,17 +36,18 @@ public class RedAutoFull extends AutonBase {
 //                .splineToLinearHeading(new Pose2d(-50, -10, Math.toRadians(0)), Math.toRadians(0))
 //                .stopAndAdd(aimThenShoot(30, 33,0.37, 0.85,1.5))         // second shot at the other basket (30-33)
 //
-                .splineToLinearHeading(new Pose2d(-45, -24, Math.toRadians(180)), Math.toRadians(180))
+                .splineToLinearHeading(new Pose2d(-45, -30, Math.toRadians(180)), Math.toRadians(180))
                 .stopAndAdd(lowerFlower())
                 .stopAndAdd(intakeOn())
-                .strafeToLinearHeading(new Vector2d(-62, -24), Math.toRadians(180)) // turn to flower
+                .strafeToLinearHeading(new Vector2d(-64, -30), Math.toRadians(180)) // turn to flower
                 .waitSeconds(2.5)
                 .stopAndAdd(intakeOff())
-                .strafeToLinearHeading(new Vector2d(-50,-24),Math.toRadians(180)) //reverse
+                .strafeToLinearHeading(new Vector2d(-50,-30),Math.toRadians(180)) //reverse
                 .strafeToLinearHeading(new Vector2d(-50,-14),Math.toRadians(0)) //turn to shoot
 
                 .stopAndAdd(aimThenShoot(30, 33,0.37, 0.85,1.5))         // third shot at the other basket (30-33)
                 //.strafeTo(new Vector2d(-50,-22))
-                .strafeToLinearHeading(new Vector2d(-45, -55), Math.toRadians(0)); // park
+                .stopAndAdd(raiseFlower())
+                .strafeToLinearHeading(new Vector2d(-45, -70+13.667/2+2), Math.toRadians(0)); // park
     }
 }
