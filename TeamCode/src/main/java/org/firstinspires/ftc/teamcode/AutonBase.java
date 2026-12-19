@@ -42,7 +42,7 @@ public abstract class AutonBase extends LinearOpMode {
     private static final double INTAKE_POWER = 0.85;
     private static final double CLOSED_POS = 0.5;
     private static final double OPEN_POS = 0.67;
-//    private static final double INTAKE_LEAD_SECONDS = 0.2;  // intake runs this long before the stopper opens
+    //    private static final double INTAKE_LEAD_SECONDS = 0.2;  // intake runs this long before the stopper opens
     private static final double MIN_SPINUP_SECONDS = 1.0;   // gate won't open until the flywheel has run this long
     private static final double OUTTAKE_POWER = 0.5;        // match teleop
     private static final double OUTTAKE_SECONDS = 0.1;      // short reverse to back the balls off the gate
@@ -229,6 +229,37 @@ public abstract class AutonBase extends LinearOpMode {
                 new InstantAction(() -> {
                     stopper.setPosition(OPEN_POS);
                     intake.setPower(INTAKE_POWER);
+                }),
+                new SleepAction(feedSeconds),
+                new InstantAction(() -> {
+                    shooter.setPower(0.3);
+                    intake.setPower(0);
+                    stopper.setPosition(CLOSED_POS);
+                    if (RAISE_FLOWER_AFTER_SHOT) setFlower(FLOWER_TOP);
+                })
+        );
+    }
+
+    protected Action dumbShoot(double hoodpos, double shotPower, double feedSeconds){
+        return new SequentialAction(
+                new InstantAction(() -> {
+                    hood.setPosition(hoodpos);
+                    setFlower(FLOWER_MID);
+                }),
+                new InstantAction(() -> {
+                    shooter.setPower(shotPower);
+                    intake.setPower(-OUTTAKE_POWER);
+                }),
+                new ParallelAction(
+                        new SleepAction(MIN_SPINUP_SECONDS),
+                        new SequentialAction(
+                                new SleepAction(OUTTAKE_SECONDS),
+                                new InstantAction(() -> intake.setPower(0))
+                        )
+                ),
+                new InstantAction(() -> {
+                    stopper.setPosition(OPEN_POS);
+                    intake.setPower(0.81);
                 }),
                 new SleepAction(feedSeconds),
                 new InstantAction(() -> {
