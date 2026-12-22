@@ -38,6 +38,7 @@ public class ShooterSubsystem {
     public static double OPEN_LOOP_SPINUP_SEC = 1.0;
 
     private boolean shooterOn = false;
+    public static double INTAKE_REF_VOLTAGE = 13.3;   // ideal voltage for transfer/intake motor power
     private boolean intakeOn = false;
     private boolean feeding = false;
     private boolean lastLB = false, lastRB = false;
@@ -214,6 +215,11 @@ public class ShooterSubsystem {
         return desired > 1.0 && ready;
     }
 
+    public double compensateIntakePower(double power) {
+        if (power == 0.0) return 0.0;
+        return clamp(power * (INTAKE_REF_VOLTAGE / cachedVoltage), -1.0, 1.0);
+    }
+
     public void addStatus(Telemetry telemetry) {
         String state = encoderFault ? "ENC_FAULT(FF)"
                 : (desired > 1.0 ? (ready ? "READY" : "SPINNING") : "IDLE");
@@ -261,8 +267,9 @@ public class ShooterSubsystem {
 
         // ---- Intake (RPM-gated while shooting when GATE_TELEOP_FEED is enabled) ----
         boolean pauseForRecovery = GATE_TELEOP_FEED && feeding && shooterOn && !isReadyToFeed();
-        double intakeCmd = outtake ? -OUTTAKE_POWER
+        double rawIntakeCmd = outtake ? -OUTTAKE_POWER
                 : (intakeOn && !pauseForRecovery ? intakePower : 0.0);
+        double intakeCmd = compensateIntakePower(rawIntakeCmd);
         intake.setPower(intakeCmd);
 
         telemetry.addData("Shooter speed", "%.0f%% of max (cap %.0f%%)",
