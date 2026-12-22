@@ -20,7 +20,6 @@ import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.ReadWriteFile;
 import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
-import com.qualcomm.robotcore.hardware.DcMotorEx;
 
 import java.io.File;
 import com.acmerobotics.roadrunner.ParallelAction;
@@ -31,23 +30,25 @@ public abstract class AutonBase extends LinearOpMode {
     protected abstract TrajectoryActionBuilder buildPath(TrajectoryActionBuilder b);
 
     protected DcMotor intake;
-    protected DcMotorEx shooter;
+    protected final ShooterSubsystem shooterSub = new ShooterSubsystem();
     protected Servo stopper, flowerL, flowerR, hood;
     protected CRServo turretL, turretR;
     protected AnalogInput turretFeedback;
     protected Limelight3A limelight;
 
     // ---- Shooter / intake / stopper (match teleop) ----
-    private static final double SHOOTER_POWER = 0.98;
+    // Matches goBILDA5202SeriesMotor achievable max ticks/sec so existing shotPower values keep their calibrated speeds
+    private static final double LEGACY_AUTON_MAX_TPS = 2368.0;
+    private static final double AUTON_IDLE_TPS = 0.30 * LEGACY_AUTON_MAX_TPS;
     private static final double INTAKE_POWER = 0.85;
     private static final double CLOSED_POS = 0.5;
     private static final double OPEN_POS = 0.67;
-    //    private static final double INTAKE_LEAD_SECONDS = 0.2;  // intake runs this long before the stopper opens
-    private static final double MIN_SPINUP_SECONDS = 1.0;   // gate won't open until the flywheel has run this long
+    private static final double MIN_SPINUP_SECONDS = 0.6;   // minimum spin-up before checking ready
+    private static final double MAX_SPINUP_WAIT_SEC = 1.8;  // safety cap so Auton never hangs waiting for RPM
     private static final double OUTTAKE_POWER = 0.5;        // match teleop
     private static final double OUTTAKE_SECONDS = 0.1;      // short reverse to back the balls off the gate
     // ---- Hood ----
-    private static final double HOOD_START = 0.0;       // hood position at init
+    private static final double HOOD_START = 0.05;      // match HoodSubsystem.START_POS / MIN_POS
     private static final double HOOD_SHOOT_POS = 0.57;   // hood position during the auton (tune this)
 
     // ---- Flower (match FlowerIntakeSubsystem) ----
@@ -63,8 +64,8 @@ public abstract class AutonBase extends LinearOpMode {
     // ---- Turret (MATCH your TurretSubsystem values) ----
     private static final double ANALOG_SIGN = 1;
     private static final double TURRET_PER_SERVO = 30.0 / 40.0;
-    private static final double POWER_SIGN = 1;
-    private static final double LL_SIGN = 1;
+    private static final double POWER_SIGN = -1;
+    private static final double LL_SIGN = -1;
     private static final DcMotorSimple.Direction TURRET_DIR_L = DcMotorSimple.Direction.FORWARD;
     private static final DcMotorSimple.Direction TURRET_DIR_R = DcMotorSimple.Direction.FORWARD;
     private static final double LIMIT_DEG = 190;            // cable limit each way
@@ -121,7 +122,7 @@ public abstract class AutonBase extends LinearOpMode {
 
     private void initHardware() {
         intake = hardwareMap.get(DcMotor.class, "intake");
-        shooter = hardwareMap.get(DcMotorEx.class, "shooter");
+        shooterSub.initFlywheelOnly(hardwareMap);
         stopper = hardwareMap.get(Servo.class, "stopper");
         flowerL = hardwareMap.get(Servo.class, "flowerL");
         flowerR = hardwareMap.get(Servo.class, "flowerR");
@@ -129,12 +130,6 @@ public abstract class AutonBase extends LinearOpMode {
         turretL = hardwareMap.get(CRServo.class, "turretL");
         turretR = hardwareMap.get(CRServo.class, "turretR");
         turretFeedback = hardwareMap.get(AnalogInput.class, "turretPos");
-
-        shooter.setDirection(DcMotorSimple.Direction.REVERSE);
-        shooter.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        shooter.setVelocityPIDFCoefficients(ShooterSubsystem.kP, ShooterSubsystem.kI,
-                ShooterSubsystem.kD, ShooterSubsystem.kF);
-
 
         // Start state: stopper closed, hood at its start, flower fully up
         stopper.setPosition(CLOSED_POS);
@@ -166,7 +161,7 @@ public abstract class AutonBase extends LinearOpMode {
 
         limelight = hardwareMap.get(Limelight3A.class, "limelight");
         limelight.pipelineSwitch(0);
-        limelight.setPollRateHz(100);
+        limelight.setPollRateHz(50);
         limelight.start();
     }
 
@@ -179,21 +174,25 @@ public abstract class AutonBase extends LinearOpMode {
         TrajectoryActionBuilder path = buildPath(drive.actionBuilder(start));
 
         waitForStart();
-        if (isStopRequested()) return;
+        if (isStopRequested()) {
+            limelight.stop();
+            return;
+        }
 
         setFlower(FLOWER_TOP);   // keep the flower raised for the whole auton
         hood.setPosition(HOOD_SHOOT_POS);
 
-        Actions.runBlocking(new SequentialAction(
+        Actions.runBlocking(new WithFlywheelAction(new SequentialAction(
                 path.build(),
                 new InstantAction(() -> {
-                    shooter.setPower(0);
+                    shooterSub.stopFlywheel();
                     intake.setPower(0);
                     stopper.setPosition(CLOSED_POS);
                     setTurretPower(0);
                 })
-        ));
+        )));
 
+        shooterSub.stopFlywheel();
         // Hand the turret angle to teleop so it starts in the right turn
         PoseStorage.turretDeg = turretDeg;
         PoseStorage.turretValid = true;
@@ -215,24 +214,20 @@ public abstract class AutonBase extends LinearOpMode {
                     setFlower(FLOWER_MID);
                 }),
                 new InstantAction(() -> {
-                    shooter.setPower(shotPower);
+                    shooterSub.setTargetTps(shotPower * LEGACY_AUTON_MAX_TPS);
                     intake.setPower(-OUTTAKE_POWER);
                 }),
                 new ParallelAction(
                         new AimAction(minId, maxId),
-                        new SleepAction(MIN_SPINUP_SECONDS),
+                        new WaitForFlywheelAction(MIN_SPINUP_SECONDS, MAX_SPINUP_WAIT_SEC),
                         new SequentialAction(
                                 new SleepAction(OUTTAKE_SECONDS),
                                 new InstantAction(() -> intake.setPower(0))
                         )
                 ),
+                new GatedFeedAction(feedSeconds, feedSeconds + 2.0, INTAKE_POWER),
                 new InstantAction(() -> {
-                    stopper.setPosition(OPEN_POS);
-                    intake.setPower(INTAKE_POWER);
-                }),
-                new SleepAction(feedSeconds),
-                new InstantAction(() -> {
-                    shooter.setPower(0.3);
+                    shooterSub.setTargetTps(AUTON_IDLE_TPS);
                     intake.setPower(0);
                     stopper.setPosition(CLOSED_POS);
                     if (RAISE_FLOWER_AFTER_SHOT) setFlower(FLOWER_TOP);
@@ -240,35 +235,109 @@ public abstract class AutonBase extends LinearOpMode {
         );
     }
 
-    protected Action dumbShoot(double hoodpos, double shotPower, double feedSeconds){
+    protected Action dumbShoot(double hoodpos, double shotPower, double feedSeconds) {
         return new SequentialAction(
                 new InstantAction(() -> {
                     hood.setPosition(hoodpos);
                     setFlower(FLOWER_MID);
                 }),
                 new InstantAction(() -> {
-                    shooter.setPower(shotPower);
+                    shooterSub.setTargetTps(shotPower * LEGACY_AUTON_MAX_TPS);
                     intake.setPower(-OUTTAKE_POWER);
                 }),
                 new ParallelAction(
-                        new SleepAction(MIN_SPINUP_SECONDS),
+                        new WaitForFlywheelAction(MIN_SPINUP_SECONDS, MAX_SPINUP_WAIT_SEC),
                         new SequentialAction(
                                 new SleepAction(OUTTAKE_SECONDS),
                                 new InstantAction(() -> intake.setPower(0))
                         )
                 ),
+                new GatedFeedAction(feedSeconds, feedSeconds + 2.0, 0.81),
                 new InstantAction(() -> {
-                    stopper.setPosition(OPEN_POS);
-                    intake.setPower(0.81);
-                }),
-                new SleepAction(feedSeconds),
-                new InstantAction(() -> {
-                    shooter.setPower(0.3);
+                    shooterSub.setTargetTps(AUTON_IDLE_TPS);
                     intake.setPower(0);
                     stopper.setPosition(CLOSED_POS);
                     if (RAISE_FLOWER_AFTER_SHOT) setFlower(FLOWER_TOP);
                 })
         );
+    }
+
+    /** Wraps the full Auton action so ShooterSubsystem.updateFlywheel() runs every tick. */
+    private class WithFlywheelAction implements Action {
+        private final Action inner;
+        WithFlywheelAction(Action inner) { this.inner = inner; }
+
+        @Override
+        public boolean run(TelemetryPacket packet) {
+            shooterSub.updateFlywheel();
+            packet.put("flywheelTargetTps", shooterSub.getTargetTps());
+            packet.put("flywheelMeasuredTps", shooterSub.getMeasuredTps());
+            return inner.run(packet);
+        }
+    }
+
+    /** Waits for at least minSeconds AND flywheel ready (capped at maxSeconds). */
+    private class WaitForFlywheelAction implements Action {
+        private final double minSec, maxSec;
+        private boolean started = false;
+        private final ElapsedTime timer = new ElapsedTime();
+
+        WaitForFlywheelAction(double minSec, double maxSec) {
+            this.minSec = minSec;
+            this.maxSec = maxSec;
+        }
+
+        @Override
+        public boolean run(TelemetryPacket packet) {
+            if (!started) {
+                started = true;
+                timer.reset();
+            }
+            double t = timer.seconds();
+            return !(t >= maxSec || (t >= minSec && shooterSub.isReadyToFeed()));
+        }
+    }
+
+    /** Feeds balls only while flywheel is within RPM band, pausing intake during recovery. */
+    private class GatedFeedAction implements Action {
+        private final double activeFeedSec, maxTotalSec, feedPower;
+        private boolean started = false;
+        private double fedSec = 0;
+        private final ElapsedTime totalTimer = new ElapsedTime();
+        private final ElapsedTime dtTimer = new ElapsedTime();
+
+        GatedFeedAction(double activeFeedSec, double maxTotalSec, double feedPower) {
+            this.activeFeedSec = activeFeedSec;
+            this.maxTotalSec = maxTotalSec;
+            this.feedPower = feedPower;
+        }
+
+        @Override
+        public boolean run(TelemetryPacket packet) {
+            if (!started) {
+                started = true;
+                fedSec = 0;
+                totalTimer.reset();
+                dtTimer.reset();
+                stopper.setPosition(OPEN_POS);
+            }
+            double dt = Math.min(dtTimer.seconds(), 0.1);
+            dtTimer.reset();
+
+            if (shooterSub.isReadyToFeed()) {
+                intake.setPower(feedPower);
+                fedSec += dt;
+            } else {
+                intake.setPower(0);
+            }
+
+            boolean done = fedSec >= activeFeedSec || totalTimer.seconds() >= maxTotalSec;
+            if (done) {
+                intake.setPower(0);
+                stopper.setPosition(CLOSED_POS);
+            }
+            return !done;
+        }
     }
     protected Action lowerFlower() {
         return new InstantAction(() -> setFlower(FLOWER_BOTTOM));

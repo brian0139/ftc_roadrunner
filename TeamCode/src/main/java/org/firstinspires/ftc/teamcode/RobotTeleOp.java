@@ -35,9 +35,6 @@ public class RobotTeleOp extends LinearOpMode {
             if (gamepad2.x) blue = true;
             telemetry.addData("Alliance", blue ? "BLUE" : "RED");
             telemetry.addLine("Gamepad2: B = red, X = blue");
-            logger.update(gamepad2, turret.getDistanceIn(), hood.getPosition(),
-                    shooter.getShooterFraction(), shooter.getTargetTps(), shooter.getMeasuredTps(),
-                    shooter.getIntakePower(), shooter.isShooterOn(), telemetry);
             telemetry.update();
         }
         turret.setAlliance(blue);
@@ -51,6 +48,9 @@ public class RobotTeleOp extends LinearOpMode {
             turret.update(gamepad2, telemetry);             // gamepad2: turret
             hood.update(gamepad2, telemetry);               // gamepad2: hood
             flower.update(gamepad1, telemetry);             // gamepad1: flower
+            logger.update(gamepad2, turret.getDistanceIn(), hood.getPosition(),
+                    shooter.getShooterFraction(), shooter.getTargetTps(), shooter.getMeasuredTps(),
+                    shooter.getIntakePower(), shooter.isShooterOn(), telemetry);
             telemetry.update();
         }
 

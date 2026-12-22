@@ -115,7 +115,7 @@ public class TurretSubsystem {
 
         limelight = hw.get(Limelight3A.class, "limelight");
         limelight.pipelineSwitch(PIPELINE);
-        limelight.setPollRateHz(100);
+        limelight.setPollRateHz(50);
         limelight.start();
 
         // Load the saved "straight forward" reading
@@ -154,18 +154,22 @@ public class TurretSubsystem {
         LLResult result = limelight.getLatestResult();
         if (result == null || !result.isValid()) return null;
         double sum = 0, dsum = 0;
-        int count = 0;
+        int count = 0, dcount = 0;
         for (LLResultTypes.FiducialResult f : result.getFiducialResults()) {
             int id = f.getFiducialId();
             if (id >= minId && id <= maxId) {
                 sum += f.getTargetXDegrees();
-                Position pos = f.getTargetPoseCameraSpace().getPosition().toUnit(DistanceUnit.INCH);
-                dsum += Math.sqrt(pos.x * pos.x + pos.y * pos.y + pos.z * pos.z);
+                if (f.getTargetPoseCameraSpace() != null
+                        && f.getTargetPoseCameraSpace().getPosition() != null) {
+                    Position pos = f.getTargetPoseCameraSpace().getPosition().toUnit(DistanceUnit.INCH);
+                    dsum += Math.sqrt(pos.x * pos.x + pos.y * pos.y + pos.z * pos.z);
+                    dcount++;
+                }
                 count++;
             }
         }
         countOut[0] = count;
-        if (count > 0) rawDistIn = dsum / count;
+        if (dcount > 0) rawDistIn = dsum / dcount;
         return count > 0 ? sum / count : null;
     }
 
@@ -174,7 +178,8 @@ public class TurretSubsystem {
         timer.reset();
 
         // ---- Measure the turret angle (counts every wrap past 3.3 V) ----
-        double raw = readRawDeg();
+        double rawV = feedback.getVoltage();
+        double raw = rawV / feedback.getMaxVoltage() * 360.0;
         servoRel += ANALOG_SIGN * wrap180(raw - lastRaw);
         lastRaw = raw;
         turretDeg = servoRel * TURRET_PER_SERVO;
@@ -311,7 +316,7 @@ public class TurretSubsystem {
         telemetry.addData("Target", (blue ? "BLUE " : "RED ") + range[0] + "-" + range[1]);
         telemetry.addData("Tags seen / tx", "%d / %s", countOut[0], tx == null ? "none" : String.format("%.2f", tx));
         telemetry.addData("Turret angle", "%.1f deg (limit +/-%.0f)", turretDeg, LIMIT_DEG);
-        telemetry.addData("Analog raw", "%.1f deg  (%.3f V)", raw, feedback.getVoltage());
+        telemetry.addData("Analog raw", "%.1f deg  (%.3f V)", raw, rawV);
         telemetry.addData("Saved forward", "%.1f deg (click both sticks to set)", forwardDeg);
     }
 

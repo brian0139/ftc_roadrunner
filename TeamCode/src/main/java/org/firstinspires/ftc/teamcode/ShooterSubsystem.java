@@ -6,69 +6,219 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.Gamepad;
 import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.robotcore.external.Telemetry;
-import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 
 @Config
 public class ShooterSubsystem {
     private DcMotor intake;
     private DcMotorEx shooter;
+    private VoltageSensor voltageSensor;
 
-    // ---- Flywheel velocity control ----
-    public static boolean USE_CUSTOM_PIDF = true;   // false = the hub's default PIDF, true = the values below
-    public static double kP = 12.0;        // used only when USE_CUSTOM_PIDF is true
-    public static double kI = 0.0;
-    public static double kD = 0.0;
-    public static double kF = 11.7;        // 32767 / MAX_TPS
-    public static double MAX_TPS = 2800;   // free speed in ticks/sec: 6000 rpm x 28 ticks/rev / 60 (measure it)
-    public static double RAMP_TPS_PER_SEC = 5000;  // how fast the target eases up and down (lower = gentler ramp)
-    public static double IDLE_FRACTION = 0;     // idle speed as a fraction of MAX_TPS
-    public static double READY_TOL = 0.03;         // "ready" when within 3% of the target
+    // ---- Voltage-compensated FF + P velocity controller (FTC Dashboard tunable) ----
+    public static double MAX_TPS = 1982;            // Measure at 12.0V on robot (6000 RPM * 28 / 60 = 2800)
+    public static double MAX_CLOSED_LOOP_FRAC = 0.88; // Leave >= 15% headroom for 11.5V + ball recovery
+    public static double kS = 0.45;                   // Static friction voltage (V)
+    public static double kV = 0.0061;                // Feedforward (V per tick/s) ~= (12.0 - kS) / MAX_TPS
+    public static double kP_VEL = 0.012;              // Proportional recovery gain (V per tick/s error)
+    public static double ENCODER_SIGN = 1.0;          // Flip to -1.0 only if measured velocity is negative
+    public static double RAMP_TPS_PER_SEC = 5000.0;   // Ramp-up slew rate (ticks/s^2)
+    public static double IDLE_FRACTION = 0.0;         // TeleOp idle speed as fraction of MAX_TPS
+
+    // ---- RPM-gated feeding (hysteresis) ----
+    public static boolean GATE_TELEOP_FEED = false;
+    public static double READY_ENTER_TOL = 0.06;
+    public static double READY_EXIT_TOL = 0.10;     // Leave READY if error exceeds +/- 5.5%
+    public static double READY_HOLD_SEC = 0.05;       // Must stay in enter band this long
+
+    // ---- Voltage polling & encoder fault protection ----
+    public static double VOLTAGE_POLL_SEC = 0.25;
+    public static double ENCODER_FAULT_SEC = 0.35;
+    public static double OPEN_LOOP_SPINUP_SEC = 1.0;
 
     private boolean shooterOn = false;
     private boolean intakeOn = false;
+    private boolean feeding = false;
     private boolean lastLB = false, lastRB = false;
     private boolean lastUp = false, lastDown = false;
     private boolean lastRight = false, lastLeft = false;
 
-    private double shooterFraction = 0.8;   // dpad up/down, fraction of MAX_TPS (keep it at or below about 0.9)
+    private double shooterFraction = 0.75;  // dpad up/down, fraction of MAX_TPS
     private double intakePower = 0.75;
     private static final double STEP = 0.05;
     private static final double OUTTAKE_POWER = 0.5;
 
-    private final ElapsedTime timer = new ElapsedTime();
-    private double cmdTarget = 0;     // eased target actually sent to the motor, ticks/sec
-    private double desired = 0;
-    private double measured = 0;
+    private final ElapsedTime loopTimer = new ElapsedTime();
+    private final ElapsedTime voltageTimer = new ElapsedTime();
+    private final ElapsedTime spinupTimer = new ElapsedTime();
+    private final ElapsedTime readyHoldTimer = new ElapsedTime();
+    private final ElapsedTime encFaultTimer = new ElapsedTime();
+
+    private double cachedVoltage = 12.5;
+    private double cmdTarget = 0.0;         // ramped target sent to controller (ticks/s)
+    private double desired = 0.0;           // steady-state target (ticks/s)
+    private double measured = 0.0;          // encoder velocity (ticks/s)
+    private double cmdPower = 0.0;          // [0, 1] power sent to motor
     private boolean ready = false;
-    private double appliedP = -1, appliedI = -1, appliedD = -1, appliedF = -1;
-    private PIDFCoefficients defaults;
+    private boolean encoderFault = false;
+
+    private static double clamp(double v, double lo, double hi) {
+        return Math.max(lo, Math.min(hi, v));
+    }
+
+    private VoltageSensor findControlHubVoltageSensor(HardwareMap hw) {
+        try {
+            VoltageSensor ch = hw.get(VoltageSensor.class, "Control Hub");
+            if (ch != null) return ch;
+        } catch (IllegalArgumentException ignored) {
+            // Fall back to iterating available voltage sensors
+        }
+        VoltageSensor fallback = null;
+        for (VoltageSensor s : hw.voltageSensor) {
+            fallback = s;
+            double v = s.getVoltage();
+            if (v > 6.0) return s;
+        }
+        return fallback;
+    }
 
     public void init(HardwareMap hw) {
         intake = hw.get(DcMotor.class, "intake");
-        shooter = hw.get(DcMotorEx.class, "shooter");
-        shooter.setDirection(DcMotorSimple.Direction.REVERSE);
-        shooter.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        defaults = shooter.getPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER);   // what the hub starts with
-        applyPidf();
-        timer.reset();
+        initFlywheelOnly(hw);
     }
 
-    private void applyPidf() {
-        if (!USE_CUSTOM_PIDF) return;   // leave the hub's defaults alone
-        if (kP != appliedP || kI != appliedI || kD != appliedD || kF != appliedF) {
-            shooter.setVelocityPIDFCoefficients(kP, kI, kD, kF);
-            appliedP = kP; appliedI = kI; appliedD = kD; appliedF = kF;
+    /** Initialize only the flywheel + Control Hub voltage sensor (used by AutonBase). */
+    public void initFlywheelOnly(HardwareMap hw) {
+        shooter = hw.get(DcMotorEx.class, "shooter");
+        shooter.setDirection(DcMotorSimple.Direction.REVERSE);
+        shooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+        shooter.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        shooter.setPower(0.0);
+
+        voltageSensor = findControlHubVoltageSensor(hw);
+        if (voltageSensor != null) {
+            double v = voltageSensor.getVoltage();
+            if (v > 6.0) cachedVoltage = v;
+        }
+
+        desired = 0.0;
+        cmdTarget = 0.0;
+        measured = 0.0;
+        cmdPower = 0.0;
+        ready = false;
+        encoderFault = false;
+
+        loopTimer.reset();
+        voltageTimer.reset();
+        spinupTimer.reset();
+        readyHoldTimer.reset();
+        encFaultTimer.reset();
+    }
+
+    public void setFeeding(boolean feeding) {
+        this.feeding = feeding;
+    }
+
+    /** Set flywheel target in ticks/sec, clamped to MAX_CLOSED_LOOP_FRAC * MAX_TPS. */
+    public void setTargetTps(double targetTps) {
+        double maxClosedTps = MAX_CLOSED_LOOP_FRAC * MAX_TPS;
+        double clamped = (targetTps <= 1.0) ? 0.0 : clamp(targetTps, 0.0, maxClosedTps);
+        if (Math.abs(clamped - desired) > 25.0) {
+            ready = false;
+            readyHoldTimer.reset();
+            if (clamped > desired + 25.0) {
+                spinupTimer.reset();
+            }
+        }
+        desired = clamped;
+    }
+
+    /** Set flywheel target as a fraction of MAX_TPS (capped at MAX_CLOSED_LOOP_FRAC). */
+    public void setTargetFraction(double frac) {
+        setTargetTps(clamp(frac, 0.0, MAX_CLOSED_LOOP_FRAC) * MAX_TPS);
+    }
+
+    /** Run one tick of voltage-compensated FF + P velocity control. */
+    public void updateFlywheel() {
+        double dt = clamp(loopTimer.seconds(), 1e-3, 0.1);
+        loopTimer.reset();
+
+        if (voltageSensor != null && voltageTimer.seconds() >= VOLTAGE_POLL_SEC) {
+            double v = voltageSensor.getVoltage();
+            if (v > 6.0) cachedVoltage = v;
+            voltageTimer.reset();
+        }
+
+        measured = shooter.getVelocity() * ENCODER_SIGN;
+
+        if (desired <= 1.0) {
+            cmdTarget = 0.0;
+            cmdPower = 0.0;
+            ready = false;
+            readyHoldTimer.reset();
+            encFaultTimer.reset();
+            shooter.setPower(0.0);
+            return;
+        }
+
+        // Seed ramp from current coasting velocity to avoid dip on OFF->ON re-engage
+        if (cmdTarget < desired && measured > cmdTarget) {
+            cmdTarget = Math.min(desired, measured);
+        }
+        double maxStep = RAMP_TPS_PER_SEC * dt;
+        if (cmdTarget < desired) {
+            cmdTarget = Math.min(desired, cmdTarget + maxStep);
+        } else {
+            cmdTarget = Math.max(desired, cmdTarget - maxStep);
+        }
+
+        // Signed encoder fault detection (catches both unplugged=0 and inverted<0)
+        if (measured > 100.0) {
+            encoderFault = false;
+            encFaultTimer.reset();
+        } else if (cmdPower > 0.25 && measured < 25.0) {
+            if (encFaultTimer.seconds() >= ENCODER_FAULT_SEC) {
+                encoderFault = true;
+            }
+        } else {
+            encFaultTimer.reset();
+        }
+
+        // Voltage-compensated FF + P (drop P term on encoder fault; clamp [0, 1] -> no reverse braking)
+        double ffVolts = kS + kV * cmdTarget;
+        double pVolts = encoderFault ? 0.0 : kP_VEL * (cmdTarget - measured);
+        double vCmd = ffVolts + pVolts;
+        cmdPower = clamp(vCmd / cachedVoltage, 0.0, 1.0);
+        shooter.setPower(cmdPower);
+
+        // Hysteresis ready gate
+        if (encoderFault) {
+            ready = spinupTimer.seconds() >= OPEN_LOOP_SPINUP_SEC;
+        } else {
+            double relErr = Math.abs(measured - desired) / desired;
+            if (!ready) {
+                if (relErr <= READY_ENTER_TOL) {
+                    if (readyHoldTimer.seconds() >= READY_HOLD_SEC) ready = true;
+                } else {
+                    readyHoldTimer.reset();
+                }
+            } else if (relErr > READY_EXIT_TOL) {
+                ready = false;
+                readyHoldTimer.reset();
+            }
         }
     }
 
-    // Kept so RobotTeleOp still compiles. Closed-loop control no longer needs it.
-    public void setFeeding(boolean feeding) { }
+    public boolean isReadyToFeed() {
+        return desired > 1.0 && ready;
+    }
 
     public void addStatus(Telemetry telemetry) {
-        telemetry.addData("FLYWHEEL", "%s  %.0f / %.0f ticks/s  %s",
-                shooterOn ? "SHOOTING" : "IDLE", measured, desired, ready ? "READY" : "");
+        String state = encoderFault ? "ENC_FAULT(FF)"
+                : (desired > 1.0 ? (ready ? "READY" : "SPINNING") : "IDLE");
+        telemetry.addData("FLYWHEEL", "%s  %.0f / %.0f tps  (%.0f%% @ %.2fV)",
+                state, measured, desired, cmdPower * 100.0, cachedVoltage);
     }
 
     public double getShooterFraction() { return shooterFraction; }
@@ -77,12 +227,8 @@ public class ShooterSubsystem {
     public double getIntakePower() { return intakePower; }
     public boolean isShooterOn() { return shooterOn; }
 
-
     // driver = gamepad1 (intake only), operator = gamepad2 (shooter + intake)
     public void update(Gamepad driver, Gamepad operator, Telemetry telemetry) {
-        double dt = Math.min(timer.seconds(), 0.1);
-        timer.reset();
-
         // ---- Shooter: operator only ----
         if (operator.left_bumper && !lastLB) shooterOn = !shooterOn;
         lastLB = operator.left_bumper;
@@ -106,31 +252,36 @@ public class ShooterSubsystem {
         lastRight = right;
         lastLeft = left;
 
-        shooterFraction = Math.max(0, Math.min(1, shooterFraction));
-        intakePower = Math.max(0, Math.min(1, intakePower));
+        shooterFraction = clamp(shooterFraction, 0.0, MAX_CLOSED_LOOP_FRAC);
+        intakePower = clamp(intakePower, 0.0, 1.0);
 
-        intake.setPower(outtake ? -OUTTAKE_POWER : (intakeOn ? intakePower : 0.0));
+        // ---- Flywheel update ----
+        setTargetFraction(shooterOn ? shooterFraction : IDLE_FRACTION);
+        updateFlywheel();
 
-        // ---- Flywheel: eased velocity target, held by the hub's PIDF ----
-        applyPidf();
-        desired = (shooterOn ? shooterFraction : IDLE_FRACTION) * MAX_TPS;
-        double maxStep = RAMP_TPS_PER_SEC * dt;
-        if (cmdTarget < desired) cmdTarget = Math.min(desired, cmdTarget + maxStep);
-        else cmdTarget = Math.max(desired, cmdTarget - maxStep);
-        shooter.setVelocity(cmdTarget);
+        // ---- Intake (RPM-gated while shooting when GATE_TELEOP_FEED is enabled) ----
+        boolean pauseForRecovery = GATE_TELEOP_FEED && feeding && shooterOn && !isReadyToFeed();
+        double intakeCmd = outtake ? -OUTTAKE_POWER
+                : (intakeOn && !pauseForRecovery ? intakePower : 0.0);
+        intake.setPower(intakeCmd);
 
-        measured = shooter.getVelocity();
-        ready = shooterOn && Math.abs(measured - desired) <= READY_TOL * desired;
-
-        telemetry.addData("Shooter speed", "%.0f%% of max", shooterFraction * 100);
-        telemetry.addData("PIDF in use", USE_CUSTOM_PIDF ? "CUSTOM" : "HUB DEFAULT");
-        telemetry.addData("Default PIDF", "P %.2f  I %.2f  D %.2f  F %.2f", defaults.p, defaults.i, defaults.d, defaults.f);
-        telemetry.addData("Intake", outtake ? "OUTTAKE" : (intakeOn ? "ON" : "off"));
+        telemetry.addData("Shooter speed", "%.0f%% of max (cap %.0f%%)",
+                shooterFraction * 100.0, MAX_CLOSED_LOOP_FRAC * 100.0);
+        telemetry.addData("Intake", outtake ? "OUTTAKE"
+                : (pauseForRecovery ? "WAITING RPM" : (intakeOn ? "ON" : "off")));
         telemetry.addData("Intake power", "%.2f", intakePower);
     }
 
+    public void stopFlywheel() {
+        desired = 0.0;
+        cmdTarget = 0.0;
+        cmdPower = 0.0;
+        ready = false;
+        if (shooter != null) shooter.setPower(0.0);
+    }
+
     public void stop() {
-        intake.setPower(0);
-        shooter.setPower(0);
+        if (intake != null) intake.setPower(0.0);
+        stopFlywheel();
     }
 }
