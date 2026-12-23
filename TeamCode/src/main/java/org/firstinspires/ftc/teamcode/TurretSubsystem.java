@@ -55,7 +55,9 @@ public class TurretSubsystem {
     private static final int PIPELINE = 0;
     private static final double TARGET_OFFSET_DEG = 0;     // aim offset if the camera isn't lined up with the shooter
     private static final double DEADBAND_DEG = 1.0;        // stops inside this error (raise if it hunts at the tag)
-    private static final double TRACK_MAX_POWER = 0.35;
+    private static final double TRACK_MAX_POWER = 0.7;     // top tracking speed (lower if it overshoots)
+    private static final double FAR_ERROR_DEG = 5.0;       // extra push only beyond this error
+    private static final double FAR_KP = 0.015;            // extra power per degree beyond FAR_ERROR_DEG
     private static final double MIN_POWER = 0.03;          // overcomes the servo's deadzone (lower if it overshoots)
     private static final double MANUAL_MAX_POWER = 0.4;
     private static final double DEADZONE = 0.05;
@@ -247,6 +249,8 @@ public class TurretSubsystem {
                     integral += error * dt;
                     double derivative = hasLast ? (error - lastError) / dt : 0;
                     double out = kP * error + kI * integral + kD * derivative;
+                    // Far from the target: push harder. Near it, the gains are the same as before.
+                    out += FAR_KP * Math.signum(error) * Math.max(0, Math.abs(error) - FAR_ERROR_DEG);
                     if (Math.abs(out) < MIN_POWER) out = Math.signum(error) * MIN_POWER;
                     out = Math.max(-TRACK_MAX_POWER, Math.min(TRACK_MAX_POWER, out));
                     cmd = -out;    // positive error = turn right, so the turret angle goes down
