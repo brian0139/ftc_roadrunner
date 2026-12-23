@@ -6,6 +6,7 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 @TeleOp(name = "RobotTeleOp")
 public class RobotTeleOp extends LinearOpMode {
+    private static final double INTAKE_DELAY_SEC = 0.05;   // gate opens, then the intake starts
     private final DriveSubsystem drive = new DriveSubsystem();
     private final ShotLogger logger = new ShotLogger();
     private final ShooterSubsystem shooter = new ShooterSubsystem();
@@ -42,8 +43,8 @@ public class RobotTeleOp extends LinearOpMode {
         while (opModeIsActive()) {
             shooter.addStatus(telemetry);                   // flywheel status at the very top
             drive.update(gamepad1, telemetry);              // gamepad1: driving
-            stopper.update(gamepad2, telemetry);            // gamepad2: stopper
-            shooter.setFeeding(stopper.isOpen());
+            stopper.update(gamepad2, shooter.isShooterOn(), shooter.isReadyToFeed(), telemetry);  // opens at speed
+            shooter.setFeeding(stopper.isOpenFor(INTAKE_DELAY_SEC));   // intake starts just after the gate
             shooter.update(gamepad1, gamepad2, telemetry);  // intake: both, shooter: gamepad2
             turret.update(gamepad2, telemetry);             // gamepad2: turret
             hood.update(gamepad2, telemetry);               // gamepad2: hood

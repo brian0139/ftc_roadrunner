@@ -31,7 +31,6 @@ public class ShooterSubsystem {
     public static double BOOST_POWER = 1.0;           // lower if the battery voltage sags too much
 
     // ---- RPM-gated feeding (hysteresis) ----
-    public static boolean GATE_TELEOP_FEED = false;
     public static double READY_ENTER_TOL = 0.06;
     public static double READY_EXIT_TOL = 0.10;     // Leave READY if error exceeds +/- 5.5%
     public static double READY_HOLD_SEC = 0.02;       // Must stay in enter band this long
@@ -274,17 +273,18 @@ public class ShooterSubsystem {
         setTargetFraction(shooterOn ? shooterFraction : IDLE_FRACTION);
         updateFlywheel();
 
-        // ---- Intake (RPM-gated while shooting when GATE_TELEOP_FEED is enabled) ----
-        boolean pauseForRecovery = GATE_TELEOP_FEED && feeding && shooterOn && !isReadyToFeed();
-        double rawIntakeCmd = outtake ? -OUTTAKE_POWER
-                : (intakeOn && !pauseForRecovery ? intakePower : 0.0);
+        // ---- Intake: runs by itself while feeding, and pauses while the flywheel recovers ----
+        boolean autoFeed = feeding && shooterOn;
+        boolean pauseForRecovery = autoFeed && !isReadyToFeed();
+        boolean runIntake = autoFeed ? !pauseForRecovery : intakeOn;
+        double rawIntakeCmd = outtake ? -OUTTAKE_POWER : (runIntake ? intakePower : 0.0);
         double intakeCmd = compensateIntakePower(rawIntakeCmd);
         intake.setPower(intakeCmd);
 
         telemetry.addData("Shooter speed", "%.0f%% of max (cap %.0f%%)",
                 shooterFraction * 100.0, MAX_CLOSED_LOOP_FRAC * 100.0);
         telemetry.addData("Intake", outtake ? "OUTTAKE"
-                : (pauseForRecovery ? "WAITING RPM" : (intakeOn ? "ON" : "off")));
+                : (pauseForRecovery ? "WAITING RPM" : (runIntake ? "ON" : "off")));
         telemetry.addData("Intake power", "%.2f", intakePower);
     }
 
