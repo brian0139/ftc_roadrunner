@@ -216,7 +216,7 @@ public abstract class AutonBase extends LinearOpMode {
                 }),
                 new InstantAction(() -> {
                     shooter.setPower(shotPower);
-                    intake.setPower(-OUTTAKE_POWER);
+                    intake.setPower(0.85);
                 }),
                 new ParallelAction(
                         new AimAction(minId, maxId),

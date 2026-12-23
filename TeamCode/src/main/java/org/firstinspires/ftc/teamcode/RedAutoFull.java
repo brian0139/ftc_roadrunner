@@ -15,7 +15,7 @@ public class RedAutoFull extends AutonBase {
     @Override
     protected TrajectoryActionBuilder buildPath(TrajectoryActionBuilder b) {
         return b
-                .stopAndAdd(aimThenShoot(34, 37, 0.57,0.98,1.25))   // first shot at the 34-37 basket
+                .stopAndAdd(aimThenShoot(34, 37, 0.335,0.78,1.5))   // first shot at the 34-37 basket
                 .splineToLinearHeading(new Pose2d(70-15.5,-23,Math.toRadians(270)),Math.toRadians(270))
                 .strafeToLinearHeading(new Vector2d((70-13.667/2), -23), Math.toRadians(270)) //
                 .stopAndAdd(intakeON())

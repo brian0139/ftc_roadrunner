@@ -17,7 +17,7 @@ public class ShooterSubsystem {
 
     // ---- Flywheel velocity control ----
     public static boolean USE_CUSTOM_PIDF = true;   // false = the hub's default PIDF, true = the values below
-    public static double kP = 12.0;        // used only when USE_CUSTOM_PIDF is true
+    public static double kP = 15.0;        // used only when USE_CUSTOM_PIDF is true
     public static double kI = 0.0;
     public static double kD = 0.0;
     public static double kF = 11.7;        // 32767 / MAX_TPS
