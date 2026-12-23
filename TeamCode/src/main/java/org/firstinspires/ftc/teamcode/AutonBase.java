@@ -35,6 +35,7 @@ public abstract class AutonBase extends LinearOpMode {
     protected CRServo turretL, turretR;
     protected AnalogInput turretFeedback;
     protected Limelight3A limelight;
+    private MecanumDrive drive;
 
     // ---- Shooter / intake / stopper (match teleop) ----
     // Matches goBILDA5202SeriesMotor achievable max ticks/sec so existing shotPower values keep their calibrated speeds
@@ -80,6 +81,11 @@ public abstract class AutonBase extends LinearOpMode {
     private static final double LOCK_DEG = 1.0;        // counts as locked inside this error
     private static final double LOCK_HOLD_SEC = 0.15;  // must stay locked this long
     private static final double AIM_TIMEOUT_SEC = 1.5; // give up and shoot anyway after this
+
+    // ---- "Did the CELL tip?" scan ----
+    private static final double SCAN_SEC = 0.7;           // no tag for this long = tipped
+    private static final int SCAN_SIGHTINGS = 3;          // loops with a tag needed to call it still up
+    private static final long SCAN_MAX_STALE_MS = 200;    // ignore old camera frames
 
     // ---- Turret angle state ----
     private final File forwardFile = AppUtil.getInstance().getSettingsFile("turret_forward.txt");
@@ -170,7 +176,7 @@ public abstract class AutonBase extends LinearOpMode {
         initHardware();
 
         Pose2d start = startPose();
-        MecanumDrive drive = new MecanumDrive(hardwareMap, start);
+        drive = new MecanumDrive(hardwareMap, start);
         TrajectoryActionBuilder path = buildPath(drive.actionBuilder(start));
 
         waitForStart();
@@ -387,6 +393,51 @@ public abstract class AutonBase extends LinearOpMode {
         );
     }
 
+
+    // ================= Tipped-CELL check =================
+
+    /** A new path starting from a known pose, for use inside a branch. */
+    protected TrajectoryActionBuilder from(Pose2d pose) {
+        return drive.actionBuilder(pose);
+    }
+
+    /**
+     * Watches for the CELL's tags. Runs stillUp if they are visible, tipped if they are not.
+     * If the camera itself gives no fresh data, it assumes the CELL is still up.
+     */
+    protected Action ifCellStillUp(int minId, int maxId, Action stillUp, Action tipped) {
+        return new Action() {
+            private final ElapsedTime timer = new ElapsedTime();
+            private boolean started = false, cameraAlive = false;
+            private int sightings = 0;
+            private Action chosen = null;
+
+            @Override
+            public boolean run(TelemetryPacket packet) {
+                if (chosen != null) return chosen.run(packet);
+                if (!started) {
+                    started = true;
+                    timer.reset();
+                }
+                LLResult result = limelight.getLatestResult();
+                if (result != null && result.getStaleness() < SCAN_MAX_STALE_MS) {
+                    cameraAlive = true;
+                    if (readTx(minId, maxId) != null) sightings++;
+                }
+                if (sightings >= SCAN_SIGHTINGS) {
+                    chosen = stillUp;
+                } else if (timer.seconds() >= SCAN_SEC) {
+                    chosen = (cameraAlive && sightings == 0) ? tipped : stillUp;
+                }
+                if (chosen != null) {
+                    String verdict = chosen == tipped ? "TIPPED: going to the other side" : "still up: reshooting";
+                    telemetry.addData("CELL " + minId + "-" + maxId, verdict);
+                    telemetry.update();
+                }
+                return true;
+            }
+        };
+    }
 
     // ================= Turret aiming =================
 

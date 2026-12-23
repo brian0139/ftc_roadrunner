@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode;
 
+import com.acmerobotics.roadrunner.Action;
 import com.acmerobotics.roadrunner.Pose2d;
 import com.acmerobotics.roadrunner.TrajectoryActionBuilder;
 import com.acmerobotics.roadrunner.Vector2d;
@@ -10,6 +11,50 @@ public class BlueAutoFull extends AutonBase {
     @Override
     protected Pose2d startPose() {
         return new Pose2d(-(70 - (15.5 / 2)), 23, Math.toRadians(0));
+    }
+
+    private Pose2d reshootPose() {
+        return new Pose2d(-(70 - (15.5 / 2) + 4), 23, Math.toRadians(0));
+    }
+
+    // Start of the far-side routine. Both branches below finish here.
+    private Pose2d farSidePose() {
+        return new Pose2d(45, 24, Math.toRadians(0));
+    }
+
+    private Action reshootThenCross() {
+        return from(reshootPose())
+                .stopAndAdd(dumbShoot(0.57, 0.98, 1.25))
+                .strafeToLinearHeading(new Vector2d(-(70 - 13.667 / 2), 46), Math.toRadians(0))
+                .strafeToLinearHeading(new Vector2d(24, 46), Math.toRadians(0))
+                .splineToLinearHeading(farSidePose(), Math.toRadians(0))
+                .build();
+    }
+
+    private Action crossThenShoot() {
+        return from(reshootPose())
+                .strafeToLinearHeading(new Vector2d(-(70 - 13.667 / 2), 46), Math.toRadians(0))
+                .strafeToLinearHeading(new Vector2d(24, 46), Math.toRadians(0))
+                .strafeToLinearHeading(new Vector2d(50, 14), Math.toRadians(180))
+                .stopAndAdd(aimThenShoot(38, 41, 0.37, 0.85, 1.5))
+                .strafeToLinearHeading(new Vector2d(45, 24), Math.toRadians(0))
+                .build();
+    }
+
+    private Action farSide() {
+        return from(farSidePose())
+                .stopAndAdd(lowerFlower())
+                .stopAndAdd(intakeOn())
+                .strafeToLinearHeading(new Vector2d(62, 24), Math.toRadians(0))
+                .waitSeconds(2.5)
+                .stopAndAdd(intakeOff())
+                .strafeToLinearHeading(new Vector2d(50, 24), Math.toRadians(0))
+                .strafeToLinearHeading(new Vector2d(50, 14), Math.toRadians(180))
+                // Shoot the 38-41 CELL, then park in the top-right Blue box
+                .stopAndAdd(aimThenShoot(38, 41, 0.37, 0.85, 1.5))
+                .stopAndAdd(raiseFlower())
+                .strafeToLinearHeading(new Vector2d(45, 55), Math.toRadians(180))
+                .build();
     }
 
     @Override
@@ -31,23 +76,8 @@ public class BlueAutoFull extends AutonBase {
                 .splineToLinearHeading(new Pose2d(-48, 23, Math.toRadians(90)), Math.toRadians(0))
                 .strafeToLinearHeading(new Vector2d(-(70 - (15.5 / 2) + 4), 23), Math.toRadians(0))
                 .stopAndAdd(lowerFlower())
-                .stopAndAdd(dumbShoot(0.57, 0.98, 1.25))
-
-                // Cross field to right-wall Blue flower
-                .strafeToLinearHeading(new Vector2d(-(70 - 13.667 / 2), 46), Math.toRadians(0))
-                .strafeToLinearHeading(new Vector2d(24, 46), Math.toRadians(0))
-                .splineToLinearHeading(new Pose2d(45, 24, Math.toRadians(0)), Math.toRadians(0))
-                .stopAndAdd(lowerFlower())
-                .stopAndAdd(intakeOn())
-                .strafeToLinearHeading(new Vector2d(62, 24), Math.toRadians(0))
-                .waitSeconds(2.5)
-                .stopAndAdd(intakeOff())
-                .strafeToLinearHeading(new Vector2d(50, 24), Math.toRadians(0))
-                .strafeToLinearHeading(new Vector2d(50, 14), Math.toRadians(180))
-
-                // Shot #3 at Blue audience-side (+X) basket (tags 38-41) & park in top-right Blue box
-                .stopAndAdd(aimThenShoot(38, 41, 0.37, 0.85, 1.5))
-                .stopAndAdd(raiseFlower())
-                .strafeToLinearHeading(new Vector2d(45, 55), Math.toRadians(180));
+                // Look for the starting CELL. Still up: shoot it again. Tipped: take these balls to the other side.
+                .stopAndAdd(ifCellStillUp(42, 45, reshootThenCross(), crossThenShoot()))
+                .stopAndAdd(farSide());
     }
 }
