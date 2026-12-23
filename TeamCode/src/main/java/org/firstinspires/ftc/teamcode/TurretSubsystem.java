@@ -59,7 +59,7 @@ public class TurretSubsystem {
     private static final double[] TAG_ROW_IN = {-6.5, -2.75, 2.75, 6.5};
     // How far the opening's center is behind the tag row, measured flat. Depends on the CELL's tilt: TUNE from the side.
     private static final double OPENING_DEPTH_IN = 3.5;
-    private static final double ROW_DIR_MEMORY_SEC = 0.5;  // with only one tag visible, reuse the last row direction
+    private static final double ROW_DIR_MEMORY_SEC = 0.5;  // how long a measured row direction stays usable
     private static final double TARGET_OFFSET_DEG = 0;     // aim offset if the camera isn't lined up with the shooter
     private static final double DEADBAND_DEG = 1.0;        // stops inside this error (raise if it hunts at the tag)
     private static final double TRACK_MAX_POWER = 0.7;     // top tracking speed (lower if it overshoots)
@@ -212,16 +212,24 @@ public class TurretSubsystem {
             }
         }
 
-        if (n == 0 || Double.isNaN(rowDirX) || rowDirTimer.seconds() > ROW_DIR_MEMORY_SEC) return sum / count;
+        if (n == 0) return sum / count;   // no 3D pose: plain tag average
+
+        double ux = rowDirX, uz = rowDirZ;
+        if (Double.isNaN(ux) || rowDirTimer.seconds() > ROW_DIR_MEMORY_SEC) {
+            // Only one tag and no recent direction: use its ID offset, assuming the row faces the camera
+            double len = Math.hypot(x[0], z[0]);
+            ux = z[0] / len;
+            uz = -x[0] / len;
+        }
 
         // Middle of the row (correct even if only the tags on one side are visible), then step back to the opening
         double cx = 0, cz = 0;
         for (int i = 0; i < n; i++) {
-            cx += x[i] - row[i] * rowDirX;
-            cz += z[i] - row[i] * rowDirZ;
+            cx += x[i] - row[i] * ux;
+            cz += z[i] - row[i] * uz;
         }
-        cx = cx / n - rowDirZ * OPENING_DEPTH_IN;
-        cz = cz / n + rowDirX * OPENING_DEPTH_IN;
+        cx = cx / n - uz * OPENING_DEPTH_IN;
+        cz = cz / n + ux * OPENING_DEPTH_IN;
         openingAim = true;
         return Math.toDegrees(Math.atan2(cx, cz));
     }
