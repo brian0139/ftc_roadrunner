@@ -47,6 +47,7 @@ public class RobotTeleOp extends LinearOpMode {
             shooter.update(gamepad1, gamepad2, telemetry);  // intake: both, shooter: gamepad2
             turret.update(gamepad2, telemetry);             // gamepad2: turret
             hood.update(gamepad2, telemetry);               // gamepad2: hood
+            flower.followFlywheel(shooter.isShooterOn());   // flywheel on = down, off = up
             flower.update(gamepad1, telemetry);             // gamepad1: flower
             logger.update(gamepad2, turret.getDistanceIn(), hood.getPosition(),
                     shooter.getShooterFraction(), shooter.getTargetTps(), shooter.getMeasuredTps(),

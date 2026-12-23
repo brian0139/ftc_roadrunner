@@ -33,6 +33,7 @@ public class FlowerIntakeSubsystem {
     private boolean lastY = false, lastA = false, lastB = false;
     private boolean lastPlus = false, lastMinus = false;
     private double lastSent = -1;         // only write to the hub when the target changes
+    private boolean lastSpinning = false;
 
     public void init(HardwareMap hw) {
         flowerL = hw.get(Servo.class, "flowerL");
@@ -44,6 +45,7 @@ public class FlowerIntakeSubsystem {
         topPos = DEFAULT_TOP_POS;
         target = topPos;
         mode = UP;
+        lastSpinning = false;
         send(target);
         timer.reset();
     }
@@ -52,6 +54,15 @@ public class FlowerIntakeSubsystem {
         flowerL.setPosition(p);
         flowerR.setPosition(Math.max(0, Math.min(1, p + RIGHT_OFFSET)));
         lastSent = p;
+    }
+
+    /**
+     * Flywheel on = flower down, flywheel off = flower up. Acts only when the flywheel changes,
+     * so the driver's buttons still work in between.
+     */
+    public void followFlywheel(boolean spinning) {
+        if (spinning != lastSpinning) mode = spinning ? DOWN : UP;
+        lastSpinning = spinning;
     }
 
     public void update(Gamepad gamepad, Telemetry telemetry) {
