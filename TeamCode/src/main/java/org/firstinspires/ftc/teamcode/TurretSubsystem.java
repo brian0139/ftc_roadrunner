@@ -53,6 +53,13 @@ public class TurretSubsystem {
     private static final int[][] RED_CLUSTERS = {{34, 37}, {30, 33}};
     private static final int[][] BLUE_CLUSTERS = {{38, 41}, {42, 45}};
     private static final int PIPELINE = 0;
+
+    // ---- Aiming from the sides: official BioBuzz cluster layout (FTC SDK 12.0) ----
+    // Where each tag sits along its row, in inches from the middle, in ID order (e.g. 34, 35, 36, 37)
+    private static final double[] TAG_ROW_IN = {-6.5, -2.75, 2.75, 6.5};
+    // How far the opening's center is behind the tag row, measured flat. Depends on the CELL's tilt: TUNE from the side.
+    private static final double OPENING_DEPTH_IN = 3.5;
+    private static final double ROW_DIR_MEMORY_SEC = 0.5;  // with only one tag visible, reuse the last row direction
     private static final double TARGET_OFFSET_DEG = 0;     // aim offset if the camera isn't lined up with the shooter
     private static final double DEADBAND_DEG = 1.0;        // stops inside this error (raise if it hunts at the tag)
     private static final double TRACK_MAX_POWER = 0.7;     // top tracking speed (lower if it overshoots)
@@ -72,6 +79,9 @@ public class TurretSubsystem {
     private double kD = 0.002;    // power per (degree/second)
 
     // ---- State ----
+    private final ElapsedTime rowDirTimer = new ElapsedTime();
+    private double rowDirX = Double.NaN, rowDirZ = Double.NaN;  // flat direction of the tag row, low ID -> high ID
+    private boolean openingAim = false;                          // true when tx points at the opening, not the tags
     private final File forwardFile = AppUtil.getInstance().getSettingsFile("turret_forward.txt");
     private double forwardDeg = DEFAULT_FORWARD_DEG;
     private double servoRel;                 // unwrapped servo angle relative to forward, degrees
@@ -149,30 +159,71 @@ public class TurretSubsystem {
     public void setAlliance(boolean blueAlliance) {
         blue = blueAlliance;
         basket = 0;
+        rowDirX = Double.NaN;
     }
 
     private Double readTx(int minId, int maxId, int[] countOut) {
         rawDistIn = Double.NaN;
+        openingAim = false;
         LLResult result = limelight.getLatestResult();
         if (result == null || !result.isValid()) return null;
         double sum = 0, dsum = 0;
-        int count = 0, dcount = 0;
+        int count = 0, n = 0;
+        double[] row = new double[4], x = new double[4], y = new double[4], z = new double[4];
         for (LLResultTypes.FiducialResult f : result.getFiducialResults()) {
             int id = f.getFiducialId();
             if (id >= minId && id <= maxId) {
                 sum += f.getTargetXDegrees();
-                if (f.getTargetPoseCameraSpace() != null
+                count++;
+                if (n < 4 && f.getTargetPoseCameraSpace() != null
                         && f.getTargetPoseCameraSpace().getPosition() != null) {
                     Position pos = f.getTargetPoseCameraSpace().getPosition().toUnit(DistanceUnit.INCH);
+                    if (pos.z <= 0) continue;   // no real 3D pose for this tag
+                    row[n] = TAG_ROW_IN[id - minId];
+                    x[n] = pos.x;               // camera space: x right, y down, z forward
+                    y[n] = pos.y;
+                    z[n] = pos.z;
                     dsum += Math.sqrt(pos.x * pos.x + pos.y * pos.y + pos.z * pos.z);
-                    dcount++;
+                    n++;
                 }
-                count++;
             }
         }
         countOut[0] = count;
-        if (dcount > 0) rawDistIn = dsum / dcount;
-        return count > 0 ? sum / count : null;
+        if (n > 0) rawDistIn = dsum / n;
+        if (count == 0) return null;
+
+        // Row direction from the two visible tags that are farthest apart
+        int lo = 0, hi = 0;
+        for (int i = 1; i < n; i++) {
+            if (row[i] < row[lo]) lo = i;
+            if (row[i] > row[hi]) hi = i;
+        }
+        if (n >= 2 && row[hi] > row[lo]) {
+            double dx = x[hi] - x[lo], dy = y[hi] - y[lo], dz = z[hi] - z[lo];
+            double expected = row[hi] - row[lo];
+            // Only trust it if the measured spacing matches the real sticker
+            if (Math.abs(Math.sqrt(dx * dx + dy * dy + dz * dz) - expected) < 0.3 * expected) {
+                // The row is level, so a tilted camera only splits its depth part between y and z
+                double flatZ = Math.copySign(Math.hypot(dy, dz), dz);
+                double len = Math.hypot(dx, flatZ);
+                rowDirX = dx / len;
+                rowDirZ = flatZ / len;
+                rowDirTimer.reset();
+            }
+        }
+
+        if (n == 0 || Double.isNaN(rowDirX) || rowDirTimer.seconds() > ROW_DIR_MEMORY_SEC) return sum / count;
+
+        // Middle of the row (correct even if only the tags on one side are visible), then step back to the opening
+        double cx = 0, cz = 0;
+        for (int i = 0; i < n; i++) {
+            cx += x[i] - row[i] * rowDirX;
+            cz += z[i] - row[i] * rowDirZ;
+        }
+        cx = cx / n - rowDirZ * OPENING_DEPTH_IN;
+        cz = cz / n + rowDirX * OPENING_DEPTH_IN;
+        openingAim = true;
+        return Math.toDegrees(Math.atan2(cx, cz));
     }
 
     public void update(Gamepad gamepad, Telemetry telemetry) {
@@ -200,7 +251,10 @@ public class TurretSubsystem {
         lastZero = zeroCombo;
 
         // ---- Buttons ----
-        if (gamepad.y && !lastY) basket = 1 - basket;
+        if (gamepad.y && !lastY) {
+            basket = 1 - basket;
+            rowDirX = Double.NaN;   // the other CELL's row points a different way
+        }
         lastY = gamepad.y;
         if (gamepad.a && !lastA) {
             autoAim = !autoAim;
@@ -319,6 +373,7 @@ public class TurretSubsystem {
         telemetry.addData("Auto-aim", status);
         telemetry.addData("Target", (blue ? "BLUE " : "RED ") + range[0] + "-" + range[1]);
         telemetry.addData("Tags seen / tx", "%d / %s", countOut[0], tx == null ? "none" : String.format("%.2f", tx));
+        telemetry.addData("Aim point", tx == null ? "none" : (openingAim ? "opening center" : "tag average"));
         telemetry.addData("Turret angle", "%.1f deg (limit +/-%.0f)", turretDeg, LIMIT_DEG);
         telemetry.addData("Analog raw", "%.1f deg  (%.3f V)", raw, rawV);
         telemetry.addData("Saved forward", "%.1f deg (click both sticks to set)", forwardDeg);
