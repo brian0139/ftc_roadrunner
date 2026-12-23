@@ -26,11 +26,15 @@ public class ShooterSubsystem {
     public static double RAMP_TPS_PER_SEC = 5000.0;   // Ramp-up slew rate (ticks/s^2)
     public static double IDLE_FRACTION = 0.0;         // TeleOp idle speed as fraction of MAX_TPS
 
+    // ---- Boost: full power while far below the target, for faster spin-up and recovery ----
+    public static double BOOST_ERROR_TPS = 200.0;     // boost when slower than target by more than this
+    public static double BOOST_POWER = 1.0;           // lower if the battery voltage sags too much
+
     // ---- RPM-gated feeding (hysteresis) ----
     public static boolean GATE_TELEOP_FEED = false;
     public static double READY_ENTER_TOL = 0.06;
     public static double READY_EXIT_TOL = 0.10;     // Leave READY if error exceeds +/- 5.5%
-    public static double READY_HOLD_SEC = 0.05;       // Must stay in enter band this long
+    public static double READY_HOLD_SEC = 0.02;       // Must stay in enter band this long
 
     // ---- Voltage polling & encoder fault protection ----
     public static double VOLTAGE_POLL_SEC = 0.25;
@@ -191,6 +195,11 @@ public class ShooterSubsystem {
         double pVolts = encoderFault ? 0.0 : kP_VEL * (cmdTarget - measured);
         double vCmd = ffVolts + pVolts;
         cmdPower = clamp(vCmd / cachedVoltage, 0.0, 1.0);
+        // Far below the real target: skip the ramp. Never with a bad encoder, which would look "far below" forever.
+        if (!encoderFault && desired - measured > BOOST_ERROR_TPS) {
+            cmdPower = BOOST_POWER;
+            cmdTarget = desired;
+        }
         shooter.setPower(cmdPower);
 
         // Hysteresis ready gate
