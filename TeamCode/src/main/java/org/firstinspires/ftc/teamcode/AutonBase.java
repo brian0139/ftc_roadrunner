@@ -63,8 +63,8 @@ public abstract class AutonBase extends LinearOpMode {
     private static final double FLOWER_RIGHT_OFFSET = 0.0;     // = RIGHT_OFFSET
     private static final boolean RAISE_FLOWER_AFTER_SHOT = false;   // true = go back to the top after each shot
     // ---- Turret (MATCH your TurretSubsystem values) ----
-    private static final double ANALOG_SIGN = 1;
-    private static final double TURRET_PER_SERVO = 30.0 / 40.0;
+    private static final double ANALOG_SIGN = -1;
+    private static final double TURRET_PER_SERVO = 0.375;
     private static final double POWER_SIGN = -1;
     private static final double LL_SIGN = -1;
     private static final DcMotorSimple.Direction TURRET_DIR_L = DcMotorSimple.Direction.FORWARD;

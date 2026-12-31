@@ -66,6 +66,17 @@ public class ShooterSubsystem {
     private double cmdPower = 0.0;          // [0, 1] power sent to motor
     private boolean ready = false;
     private boolean encoderFault = false;
+    private double sentPower = Double.NaN;  // last value actually written to the hub
+    private static final double WRITE_STEP = 0.005;  // smaller changes aren't worth a hub write
+
+    // The P term jitters every loop, so without this the hub is written every loop
+    private void writeFlywheel(double p) {
+        boolean endPoint = (p == 0.0 || p == 1.0) && p != sentPower;
+        if (Double.isNaN(sentPower) || endPoint || Math.abs(p - sentPower) >= WRITE_STEP) {
+            shooter.setPower(p);
+            sentPower = p;
+        }
+    }
 
     private static double clamp(double v, double lo, double hi) {
         return Math.max(lo, Math.min(hi, v));
@@ -99,6 +110,7 @@ public class ShooterSubsystem {
         shooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         shooter.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         shooter.setPower(0.0);
+        sentPower = 0.0;
 
         voltageSensor = findControlHubVoltageSensor(hw);
         if (voltageSensor != null) {
@@ -162,7 +174,7 @@ public class ShooterSubsystem {
             ready = false;
             readyHoldTimer.reset();
             encFaultTimer.reset();
-            shooter.setPower(0.0);
+            writeFlywheel(0.0);
             return;
         }
 
@@ -199,7 +211,7 @@ public class ShooterSubsystem {
             cmdPower = BOOST_POWER;
             cmdTarget = desired;
         }
-        shooter.setPower(cmdPower);
+        writeFlywheel(cmdPower);
 
         // Hysteresis ready gate
         if (encoderFault) {
@@ -293,7 +305,7 @@ public class ShooterSubsystem {
         cmdTarget = 0.0;
         cmdPower = 0.0;
         ready = false;
-        if (shooter != null) shooter.setPower(0.0);
+        if (shooter != null) writeFlywheel(0.0);
     }
 
     public void stop() {

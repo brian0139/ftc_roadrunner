@@ -40,20 +40,30 @@ public class RobotTeleOp extends LinearOpMode {
         }
         turret.setAlliance(blue);
 
+        LoopProfiler profiler = new LoopProfiler("drive", "shooter", "turret", "hood/flower", "log", "telemetry");
+
         while (opModeIsActive()) {
+            profiler.start();
             shooter.addStatus(telemetry);                   // flywheel status at the very top
+            profiler.show(telemetry);
             drive.update(gamepad1, telemetry);              // gamepad1: driving
+            profiler.mark(0);
             stopper.update(gamepad2, shooter.isShooterOn(), shooter.isReadyToFeed(), telemetry);  // opens at speed
             shooter.setFeeding(stopper.isOpenFor(INTAKE_DELAY_SEC));   // intake starts just after the gate
             shooter.update(gamepad1, gamepad2, telemetry);  // intake: both, shooter: gamepad2
-            turret.update(gamepad2, telemetry);             // gamepad2: turret
+            profiler.mark(1);
+            turret.update(gamepad2, drive.getHeadingRad(), telemetry);  // gamepad2: turret
+            profiler.mark(2);
             hood.update(gamepad2, telemetry);               // gamepad2: hood
             flower.followFlywheel(shooter.isShooterOn());   // flywheel on = down, off = up
             flower.update(gamepad1, telemetry);             // gamepad1: flower
+            profiler.mark(3);
             logger.update(gamepad2, turret.getDistanceIn(), hood.getPosition(),
                     shooter.getShooterFraction(), shooter.getTargetTps(), shooter.getMeasuredTps(),
                     shooter.getIntakePower(), shooter.isShooterOn(), telemetry);
+            profiler.mark(4);
             telemetry.update();
+            profiler.mark(5);
         }
 
         drive.stop();

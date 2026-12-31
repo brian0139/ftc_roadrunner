@@ -32,6 +32,16 @@ public class DriveSubsystem {
     private boolean lastLockBtn = false;
     private Pose2d holdPose = new Pose2d(0, 0, 0);
     private String lockStatus = "off";
+    private static final double WRITE_STEP = 0.01;   // ignore stick jitter smaller than this
+    private final double[] sent = new double[4];     // last power written to FL, FR, BL, BR
+
+    private void write(DcMotor m, int i, double p) {
+        boolean endPoint = (p == 0 || Math.abs(p) == 1) && p != sent[i];
+        if (endPoint || Math.abs(p - sent[i]) >= WRITE_STEP) {
+            m.setPower(p);
+            sent[i] = p;
+        }
+    }
 
     public void init(HardwareMap hw) {
         leftFront = hw.get(DcMotor.class, "leftFront");
@@ -80,18 +90,24 @@ public class DriveSubsystem {
         if (max > 1) {
             for (int i = 0; i < speeds.length; i++) speeds[i] /= max;
         }
-        leftFront.setPower(speeds[0]);
-        rightFront.setPower(speeds[1]);
-        leftBack.setPower(speeds[2]);
-        rightBack.setPower(speeds[3]);
+        write(leftFront, 0, speeds[0]);
+        write(rightFront, 1, speeds[1]);
+        write(leftBack, 2, speeds[2]);
+        write(rightBack, 3, speeds[3]);
+    }
+
+    public double getHeadingRad() {
+        return localizer.getPose().heading.toDouble();
     }
 
     public void update(Gamepad gamepad, Telemetry telemetry) {
+        PoseVelocity2d vel = localizer.update();   // every loop: the turret needs the heading
+
         // Left bumper (gamepad1) toggles the wheel lock
         if (gamepad.left_bumper && !lastLockBtn) {
             locked = !locked;
             if (locked) {
-                localizer.update();                 // resync, then hold wherever we are right now
+                // hold wherever we are right now
                 holdPose = localizer.getPose();
                 lockStatus = "ON";
             } else {
@@ -111,7 +127,6 @@ public class DriveSubsystem {
         }
 
         if (locked) {
-            PoseVelocity2d vel = localizer.update();
             Pose2d pose = localizer.getPose();
             double h = pose.heading.toDouble();
 
